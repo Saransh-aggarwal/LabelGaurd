@@ -31,6 +31,14 @@ PRIMARY_MODEL: str = os.getenv("PRIMARY_MODEL", "gemma-4-26b-a4b-it")
 ESCALATION_MODEL: str = os.getenv("ESCALATION_MODEL", "gemma-4-26b-a4b-it")
 LLM_TIMEOUT_MS: int = int(os.getenv("LLM_TIMEOUT_MS", "24000"))
 
+AVAILABLE_MODELS: list[dict[str, str]] = [
+    {"id": "gemma-4-26b-a4b-it", "label": "Gemma 4 26B"},
+    {"id": "gemma-4-31b-it", "label": "Gemma 4 31B"},
+    {"id": "gemini-3.5-flash-lite", "label": "Gemini 3.5 Flash-Lite"},
+    {"id": "gemini-3.1-flash-lite", "label": "Gemini 3.1 Flash-Lite"},
+]
+ALLOWED_MODEL_IDS: set[str] = {m["id"] for m in AVAILABLE_MODELS}
+
 MAX_IMAGE_BYTES: int = 4_200_000
 MAX_IMAGE_DIM: int = 768
 BLUR_LAPLACIAN_THRESHOLD: float = 45.0
@@ -49,6 +57,8 @@ MODEL_PRICING_PER_1M: dict[str, tuple[float, float, float]] = {
     "gemma-4-26b-a4b-it": (0.0, 0.0, 0.0),
     "gemma-4-31b-it": (0.0, 0.0, 0.0),
     "gemma-3-27b-it": (0.0, 0.0, 0.0),
+    "gemini-3.5-flash-lite": (0.10, 0.025, 0.40),
+    "gemini-3.1-flash-lite": (0.10, 0.025, 0.40),
 }
 
 

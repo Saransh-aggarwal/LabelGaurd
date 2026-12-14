@@ -18,10 +18,11 @@ def make_cache_key(
     standard_code: str,
     category_code: str,
     rulebook_sha256: str = "",
+    model: str = "",
 ) -> str:
     h = hashlib.sha256()
     h.update(image_bytes)
-    h.update(f"|{standard_code}|{category_code}|{rulebook_sha256}".encode())
+    h.update(f"|{standard_code}|{category_code}|{rulebook_sha256}|{model}".encode())
     return h.hexdigest()
 
 

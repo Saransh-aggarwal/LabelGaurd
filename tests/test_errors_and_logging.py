@@ -6,6 +6,7 @@ from unittest.mock import patch
 from fastapi.testclient import TestClient
 from PIL import Image
 
+from app.ai.cache import make_cache_key
 from app.ai.client import (
     InvalidApiKeyError,
     LLMComplianceOutput,
@@ -134,6 +135,42 @@ class ErrorHardeningTests(unittest.TestCase):
             )
             self.assertEqual(res.status_code, 401)
             self.assertEqual(res.json()["code"], "INVALID_API_KEY")
+
+    def test_model_selection_free_tier_and_validation(self) -> None:
+        client = TestClient(app)
+        cats = client.get("/api/categories")
+        self.assertEqual(cats.status_code, 200)
+        cat_body = cats.json()
+        model_ids = [m["id"] for m in cat_body.get("models", [])]
+        self.assertIn("gemma-4-26b-a4b-it", model_ids)
+        self.assertIn("gemini-3.5-flash-lite", model_ids)
+        self.assertEqual(cat_body.get("default_model"), "gemma-4-26b-a4b-it")
+
+        self.assertNotEqual(
+            make_cache_key(b"img", "fda", "food", "sha", "gemma-4-26b-a4b-it"),
+            make_cache_key(b"img", "fda", "food", "sha", "gemini-3.5-flash-lite"),
+        )
+
+        jpg = _dummy_jpeg_bytes()
+        with patch("app.main.resolve_api_key", return_value=("server-key", "free_tier")), patch(
+            "app.main.inspect_label"
+        ) as mock_inspect:
+            mock_inspect.side_effect = UpstreamQuotaError("quota")
+            res = client.post(
+                "/api/inspect",
+                files={"file": ("label.jpg", jpg, "image/jpeg")},
+                data={"standard": "fda", "category": "food", "model": "gemini-3.5-flash-lite"},
+            )
+            self.assertEqual(res.status_code, 429)
+            self.assertEqual(mock_inspect.call_args.kwargs["model"], "gemini-3.5-flash-lite")
+
+        bad = client.post(
+            "/api/inspect",
+            files={"file": ("label.jpg", jpg, "image/jpeg")},
+            data={"standard": "fda", "category": "food", "model": "unsupported-model"},
+        )
+        self.assertEqual(bad.status_code, 400)
+        self.assertEqual(bad.json()["code"], "BAD_REQUEST")
 
 
 if __name__ == "__main__":

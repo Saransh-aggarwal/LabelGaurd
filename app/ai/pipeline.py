@@ -160,12 +160,14 @@ def inspect_label(
     api_key: str | None,
     auth_mode: str,
     quota_info: QuotaInfo,
+    model: str | None = None,
 ) -> tuple[ComplianceReport, bool]:
     """
     Execute full Set-of-Mark OpenCV + Gemini compliance pipeline.
     Returns (ComplianceReport, consumed_free_try: bool).
     """
     t_total = time.perf_counter()
+    selected_model = (model or PRIMARY_MODEL).strip()
     rulebook, rulebook_source = get_active_rulebook(
         standard_code, category_code, api_key=api_key
     )
@@ -173,7 +175,9 @@ def inspect_label(
     cv = run_cv_pipeline(image_bytes)
 
     # Check SHA-256 response cache before spending LLM tokens
-    cache_key = make_cache_key(cv.jpeg_bytes, standard_code, category_code, rulebook_sha)
+    cache_key = make_cache_key(
+        cv.jpeg_bytes, standard_code, category_code, rulebook_sha, model=selected_model
+    )
     cached = get_cached_result(cache_key)
     if cached is not None:
         cached["quota"] = quota_info.model_dump()
@@ -191,7 +195,7 @@ def inspect_label(
     t_llm = time.perf_counter()
     primary = call_gemini_inspector(
         api_key=api_key,
-        model=PRIMARY_MODEL,
+        model=selected_model,
         system_instruction=system_instruction,
         user_prompt=user_prompt,
         jpeg_bytes=cv.som_jpeg_bytes,
@@ -201,12 +205,12 @@ def inspect_label(
     total_in = primary.input_tokens
     total_cached = primary.cached_tokens
     total_out = primary.output_tokens
-    model_used = PRIMARY_MODEL
+    model_used = selected_model
     model_source = "gemini_lite"
     escalated = False
     final_parsed = primary.parsed
 
-    esc_reason = _needs_escalation(primary.parsed, cv, rulebook)
+    esc_reason = None if model else _needs_escalation(primary.parsed, cv, rulebook)
     if esc_reason:
         escalated = True
         esc_prompt = build_user_prompt(cv, escalation_reason=esc_reason)

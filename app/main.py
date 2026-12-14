@@ -21,7 +21,13 @@ from app.ai.quota import (
     resolve_api_key,
 )
 from app.ai.rule_store import compute_rulebook_sha256, get_active_rulebook
-from app.config import GEMINI_API_KEY, STATIC_DIR
+from app.config import (
+    ALLOWED_MODEL_IDS,
+    AVAILABLE_MODELS,
+    GEMINI_API_KEY,
+    PRIMARY_MODEL,
+    STATIC_DIR,
+)
 from app.cv.guards import ImageValidationError
 from app.logging_utils import get_logger, request_id_var
 from app.schemas import ComplianceReport, QuotaInfo
@@ -104,8 +110,12 @@ async def health() -> dict[str, str]:
 
 
 @app.get("/api/categories")
-async def categories() -> dict[str, list[dict]]:
-    return {"rulebooks": list_rulebooks()}
+async def categories() -> dict:
+    return {
+        "rulebooks": list_rulebooks(),
+        "models": AVAILABLE_MODELS,
+        "default_model": PRIMARY_MODEL,
+    }
 
 
 @app.get("/api/quota", response_model=QuotaInfo)
@@ -120,7 +130,12 @@ async def inspect_endpoint(
     file: UploadFile = File(...),
     standard: str = Form("fssai"),
     category: str = Form("food"),
+    model: str = Form(""),
 ) -> ComplianceReport | JSONResponse:
+    selected_model = model.strip() or PRIMARY_MODEL
+    if selected_model not in ALLOWED_MODEL_IDS:
+        return _error_response(400, "BAD_REQUEST", f"Unsupported model '{selected_model}'.")
+
     quota_info = get_quota_info(request)
     try:
         api_key, auth_mode = resolve_api_key(request)
@@ -145,6 +160,7 @@ async def inspect_endpoint(
             api_key=api_key,
             auth_mode=auth_mode,
             quota_info=quota_info,
+            model=selected_model,
         )
     except ImageValidationError as exc:
         logger.warning(

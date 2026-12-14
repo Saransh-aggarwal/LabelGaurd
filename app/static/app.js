@@ -1,6 +1,7 @@
 const els = {
   standardSelect: document.getElementById("standardSelect"),
   categorySelect: document.getElementById("categorySelect"),
+  modelSelect: document.getElementById("modelSelect"),
   quotaPill: document.getElementById("quotaPill"),
   quotaCount: document.getElementById("quotaCount"),
   byokStatus: document.getElementById("byokStatus"),
@@ -128,6 +129,18 @@ async function init() {
       els.standardSelect.appendChild(opt);
     }
     populateCategories();
+
+    const models = catData.models || [];
+    els.modelSelect.innerHTML = "";
+    for (const m of models) {
+      const opt = document.createElement("option");
+      opt.value = m.id;
+      opt.textContent = m.label;
+      els.modelSelect.appendChild(opt);
+    }
+    if (catData.default_model) {
+      els.modelSelect.value = catData.default_model;
+    }
 
     if (quotaRes.ok) {
       updateQuotaUI(await quotaRes.json());
@@ -333,6 +346,7 @@ function setInspecting(locked) {
   els.fileInput.closest(".upload-btn")?.classList.toggle("is-locked", locked);
   els.standardSelect.disabled = locked;
   els.categorySelect.disabled = locked;
+  els.modelSelect.disabled = locked;
   els.quotaPill.disabled = locked;
   els.dropzone.classList.toggle("is-locked", locked);
   document.querySelectorAll(".sample-card").forEach((btn) => {
@@ -359,9 +373,11 @@ function stageBlob(blob, labelName = "Label") {
 
 async function runInspection() {
   if (isInspecting || !stagedBlob) return;
+  const selectedModel = els.modelSelect.value;
+  const selectedModelLabel = els.modelSelect.selectedOptions[0]?.textContent || "AI";
   setInspecting(true);
   setWorkflowStep(2);
-  setBanner("Detecting regions with OpenCV and auditing with Gemma 4...", "loading");
+  setBanner(`Detecting regions with OpenCV and auditing with ${selectedModelLabel}...`, "loading");
 
   try {
     const compressed = await compressImageForUpload(stagedBlob);
@@ -370,6 +386,7 @@ async function runInspection() {
     form.append("file", compressed, "label.jpg");
     form.append("standard", els.standardSelect.value);
     form.append("category", els.categorySelect.value);
+    if (selectedModel) form.append("model", selectedModel);
 
     const headers = {};
     const byok = getByokKey();
