@@ -8,6 +8,7 @@ const els = {
   wfStep2: document.getElementById("wfStep2"),
   wfStep3: document.getElementById("wfStep3"),
   fileInput: document.getElementById("fileInput"),
+  inspectBtn: document.getElementById("inspectBtn"),
   dropzone: document.getElementById("dropzone"),
   emptyState: document.getElementById("emptyState"),
   imageWrapper: document.getElementById("imageWrapper"),
@@ -38,6 +39,8 @@ const els = {
 const BYOK_STORAGE_KEY = "labelguard_gemini_api_key";
 let rulebooks = [];
 let currentReport = null;
+let stagedBlob = null;
+let isInspecting = false;
 
 function getByokKey() {
   return sessionStorage.getItem(BYOK_STORAGE_KEY) || "";
@@ -130,7 +133,10 @@ async function init() {
     const match = Array.from(document.querySelectorAll("[data-sample]")).find((btn) =>
       btn.dataset.sample.includes(sampleParam)
     );
-    if (match) match.click();
+    if (match) {
+      await loadSampleButton(match);
+      runInspection();
+    }
   }
 }
 
@@ -310,17 +316,43 @@ function renderReport(report) {
   switchTab(hasCriticalMissing ? "missing" : "detected");
 }
 
-async function inspectBlob(blob) {
-  setWorkflowStep(2);
-  setBanner("Detecting regions with OpenCV and auditing with Gemma 4...", "loading");
+function setInspecting(locked) {
+  isInspecting = locked;
+  els.inspectBtn.disabled = locked || !stagedBlob;
+  els.inspectBtn.classList.toggle("loading", locked);
+  els.inspectBtn.textContent = locked ? "Inspecting..." : "Inspect Label";
+  els.fileInput.disabled = locked;
+  els.fileInput.closest(".upload-btn")?.classList.toggle("is-locked", locked);
+  els.standardSelect.disabled = locked;
+  els.categorySelect.disabled = locked;
+  els.quotaPill.disabled = locked;
+  els.dropzone.classList.toggle("is-locked", locked);
+  document.querySelectorAll(".sample-card").forEach((btn) => {
+    btn.disabled = locked;
+  });
+}
+
+function stageBlob(blob, labelName = "Label") {
+  if (isInspecting) return;
+  stagedBlob = blob;
+  setWorkflowStep(1);
   els.emptyState.classList.add("hidden");
   els.imageWrapper.classList.remove("hidden");
   els.previewImg.src = URL.createObjectURL(blob);
   els.overlaySvg.innerHTML = "";
   els.hoverTooltip.classList.add("hidden");
+  els.inspectBtn.disabled = false;
+  setBanner(`${labelName} ready — select Standard & Category, then click Inspect Label.`, "");
+}
+
+async function runInspection() {
+  if (isInspecting || !stagedBlob) return;
+  setInspecting(true);
+  setWorkflowStep(2);
+  setBanner("Detecting regions with OpenCV and auditing with Gemma 4...", "loading");
 
   try {
-    const compressed = await compressImageForUpload(blob);
+    const compressed = await compressImageForUpload(stagedBlob);
     setWorkflowStep(3);
     const form = new FormData();
     form.append("file", compressed, "label.jpg");
@@ -332,18 +364,34 @@ async function inspectBlob(blob) {
     if (byok) headers["X-Gemini-Api-Key"] = byok;
 
     const res = await fetch("/api/inspect", { method: "POST", body: form, headers });
-    const data = await res.json();
+    const rawText = await res.text();
+    let data = null;
+    try {
+      data = rawText ? JSON.parse(rawText) : null;
+    } catch {
+      data = null;
+    }
 
-    if (res.status === 402) {
+    if (res.status === 402 && data) {
       updateQuotaUI(data.quota);
       setWorkflowStep(1);
       setBanner("Free 3-try limit reached. Enter your Gemini API key to continue.", "error");
       openByokModal("Your 3 free inspections are used. Paste your own Gemini API key to continue.");
       return;
     }
-    if (!res.ok) {
+    if (!res.ok || !data) {
       setWorkflowStep(1);
-      setBanner(data.detail || "Inspection failed.", "error");
+      let msg = data?.detail;
+      if (!msg) {
+        if (res.status === 504) {
+          msg = "Server timed out (504). The free-tier AI model is busy — please click Inspect Label again.";
+        } else if (res.status === 503) {
+          msg = "AI model is temporarily overloaded (503). Please try again in a few seconds.";
+        } else {
+          msg = `Server error (${res.status}). Please try again.`;
+        }
+      }
+      setBanner(msg, "error");
       return;
     }
 
@@ -352,6 +400,8 @@ async function inspectBlob(blob) {
   } catch (err) {
     setWorkflowStep(1);
     setBanner(`Error: ${err.message}`, "error");
+  } finally {
+    setInspecting(false);
   }
 }
 
@@ -365,35 +415,43 @@ document.querySelectorAll(".seg-btn").forEach((btn) => {
   btn.addEventListener("click", () => switchTab(btn.dataset.tab));
 });
 
+els.inspectBtn.addEventListener("click", runInspection);
 els.standardSelect.addEventListener("change", populateCategories);
 els.fileInput.addEventListener("change", (e) => {
+  if (isInspecting) return;
   document.querySelectorAll(".sample-card").forEach((b) => b.classList.remove("active"));
-  if (e.target.files?.[0]) inspectBlob(e.target.files[0]);
+  if (e.target.files?.[0]) stageBlob(e.target.files[0], e.target.files[0].name);
 });
 
 els.dropzone.addEventListener("dragover", (e) => {
+  if (isInspecting) return;
   e.preventDefault();
   els.dropzone.classList.add("dragover");
 });
 els.dropzone.addEventListener("dragleave", () => els.dropzone.classList.remove("dragover"));
 els.dropzone.addEventListener("drop", (e) => {
+  if (isInspecting) return;
   e.preventDefault();
   els.dropzone.classList.remove("dragover");
   document.querySelectorAll(".sample-card").forEach((b) => b.classList.remove("active"));
-  if (e.dataTransfer.files?.[0]) inspectBlob(e.dataTransfer.files[0]);
+  if (e.dataTransfer.files?.[0]) stageBlob(e.dataTransfer.files[0], e.dataTransfer.files[0].name);
 });
 
+async function loadSampleButton(btn) {
+  if (isInspecting) return;
+  document.querySelectorAll(".sample-card").forEach((b) => b.classList.remove("active"));
+  btn.classList.add("active");
+  els.standardSelect.value = btn.dataset.std;
+  populateCategories();
+  els.categorySelect.value = btn.dataset.cat;
+  const res = await fetch(btn.dataset.sample);
+  const blob = await res.blob();
+  const title = btn.querySelector("strong")?.textContent || "Sample";
+  stageBlob(blob, title);
+}
+
 document.querySelectorAll("[data-sample]").forEach((btn) => {
-  btn.addEventListener("click", async () => {
-    document.querySelectorAll(".sample-card").forEach((b) => b.classList.remove("active"));
-    btn.classList.add("active");
-    els.standardSelect.value = btn.dataset.std;
-    populateCategories();
-    els.categorySelect.value = btn.dataset.cat;
-    const res = await fetch(btn.dataset.sample);
-    const blob = await res.blob();
-    inspectBlob(blob);
-  });
+  btn.addEventListener("click", () => loadSampleButton(btn));
 });
 
 els.quotaPill.addEventListener("click", () => openByokModal());

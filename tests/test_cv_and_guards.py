@@ -213,11 +213,22 @@ class TestCVAndGuards(unittest.TestCase):
             self.assertEqual(res_byok.json()["telemetry"]["auth_mode"], "byok")
 
     def test_gemma_free_tier_defaults_and_zero_cost(self) -> None:
+        from app.ai.pipeline import _needs_escalation
         from app.config import ESCALATION_MODEL, PRIMARY_MODEL, estimate_cost_usd
 
         self.assertEqual(PRIMARY_MODEL, "gemma-4-26b-a4b-it")
         self.assertEqual(ESCALATION_MODEL, "gemma-4-26b-a4b-it")
         self.assertEqual(estimate_cost_usd("gemma-4-26b-a4b-it", 1000, 0, 500), 0.0)
+
+        cv = run_cv_pipeline(COMPLETE_SAMPLE.read_bytes())
+        rulebook = load_rulebook("fssai", "food")
+        parsed = LLMComplianceOutput(
+            is_packaging_label=True,
+            summary="Test",
+            detected=[],
+            missing_keys=[],
+        )
+        self.assertIsNone(_needs_escalation(parsed, cv, rulebook))
 
 
 if __name__ == "__main__":

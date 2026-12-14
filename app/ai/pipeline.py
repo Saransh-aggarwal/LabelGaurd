@@ -28,6 +28,8 @@ def _clamp_bbox(x1: int, y1: int, x2: int, y2: int) -> BBox:
 def _needs_escalation(parsed: LLMComplianceOutput, cv: CVAnalysis, rulebook: dict) -> str | None:
     if not parsed.is_packaging_label:
         return None
+    if PRIMARY_MODEL == ESCALATION_MODEL and PRIMARY_MODEL.startswith("gemma-"):
+        return None
     essential_keys = {r["key"] for r in rulebook.get("essentials", [])}
     low_conf = [
         d for d in parsed.detected

@@ -256,6 +256,12 @@ body {
   color: var(--muted);
 }
 
+.toolbar-actions {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.45rem;
+}
+
 .btn-primary, .btn-secondary {
   border-radius: 999px;
   padding: 0.48rem 1rem;
@@ -263,17 +269,50 @@ body {
   font-weight: 500;
   cursor: pointer;
   border: 1px solid transparent;
-  transition: background 0.15s, border-color 0.15s;
+  transition: background 0.15s, border-color 0.15s, opacity 0.15s;
+  display: inline-flex;
+  align-items: center;
+  gap: 0.4rem;
 }
 
 .btn-primary { background: var(--blue); color: #fff; }
-.btn-primary:hover { background: var(--blue-hover); }
+.btn-primary:hover:not(:disabled) { background: var(--blue-hover); }
 .btn-secondary {
   background: var(--surface-2);
   color: var(--text);
   border-color: var(--border-strong);
 }
-.btn-secondary:hover { background: #e8e8ed; }
+.btn-secondary:hover:not(:disabled) { background: #e8e8ed; }
+
+.btn-primary:disabled,
+.btn-secondary:disabled,
+.sample-card:disabled,
+.pill-status:disabled,
+.select-wrap select:disabled {
+  opacity: 0.55;
+  cursor: not-allowed;
+}
+
+.upload-btn.is-locked,
+.canvas-stage.is-locked {
+  opacity: 0.65;
+  pointer-events: none;
+  cursor: not-allowed;
+}
+
+.btn-primary.loading::before {
+  content: "";
+  width: 12px;
+  height: 12px;
+  border: 2px solid rgba(255, 255, 255, 0.35);
+  border-top-color: #fff;
+  border-radius: 50%;
+  animation: spin 0.7s linear infinite;
+}
+
+@keyframes spin {
+  to { transform: rotate(360deg); }
+}
 
 /* Canvas Stage */
 .canvas-stage {

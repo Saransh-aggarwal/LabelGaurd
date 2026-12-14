@@ -2,6 +2,7 @@ from fastapi import FastAPI, File, Form, HTTPException, Request, Response, Uploa
 from fastapi.responses import FileResponse, JSONResponse
 from fastapi.staticfiles import StaticFiles
 
+from app.ai.client import UpstreamBusyError
 from app.ai.context import list_rulebooks
 from app.ai.pipeline import inspect_label
 from app.ai.quota import (
@@ -78,6 +79,8 @@ async def inspect_endpoint(
         )
     except ImageValidationError as exc:
         raise HTTPException(status_code=exc.status_code, detail=str(exc)) from exc
+    except UpstreamBusyError as exc:
+        raise HTTPException(status_code=503, detail=str(exc)) from exc
     except ValueError as exc:
         raise HTTPException(status_code=400, detail=str(exc)) from exc
     except Exception as exc:

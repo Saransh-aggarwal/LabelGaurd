@@ -81,10 +81,13 @@
           </button>
         </div>
 
-        <label class="btn-primary upload-btn">
-          Upload Label
-          <input id="fileInput" type="file" accept="image/jpeg,image/png,image/webp" hidden />
-        </label>
+        <div class="toolbar-actions">
+          <label class="btn-secondary upload-btn">
+            Upload
+            <input id="fileInput" type="file" accept="image/jpeg,image/png,image/webp" hidden />
+          </label>
+          <button id="inspectBtn" class="btn-primary" type="button" disabled>Inspect Label</button>
+        </div>
       </div>
 
       <div id="dropzone" class="canvas-stage">

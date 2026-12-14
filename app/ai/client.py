@@ -1,9 +1,16 @@
 import base64
 import json
+import time
 from dataclasses import dataclass
 from typing import Literal
 from google import genai
 from pydantic import BaseModel, Field
+
+from app.config import LLM_TIMEOUT_MS
+
+
+class UpstreamBusyError(RuntimeError):
+    """Raised when the upstream model API returns 503 / timeout after retry."""
 
 
 class LLMDetectedItem(BaseModel):
@@ -65,6 +72,11 @@ class GeminiCallResult:
     output_tokens: int
 
 
+def _is_transient_overload(exc: Exception) -> bool:
+    msg = str(exc).lower()
+    return any(tok in msg for tok in ("503", "service unavailable", "overloaded", "timed out", "timeout"))
+
+
 def call_gemini_inspector(
     *,
     api_key: str,
@@ -74,8 +86,8 @@ def call_gemini_inspector(
     jpeg_bytes: bytes,
     resolution: str = "medium",
 ) -> GeminiCallResult:
-    """Invoke Gemini Interactions API with structured JSON output and token accounting."""
-    client = genai.Client(api_key=api_key)
+    """Invoke Gemini Interactions API with structured JSON output, timeout, and 503 retry."""
+    client = genai.Client(api_key=api_key, http_options={"timeout": LLM_TIMEOUT_MS})
     b64_image = base64.b64encode(jpeg_bytes).decode("ascii")
 
     image_part: dict = {
@@ -86,24 +98,48 @@ def call_gemini_inspector(
     if not model.startswith("gemma-"):
         image_part["resolution"] = resolution
 
-    interaction = client.interactions.create(
-        model=model,
-        system_instruction=system_instruction,
-        input=[
-            {"type": "text", "text": user_prompt},
-            image_part,
-        ],
-        response_format={
-            "type": "text",
-            "mime_type": "application/json",
-            "schema": COMPLIANCE_JSON_SCHEMA,
-        },
-        generation_config={
-            "max_output_tokens": 3000,
-            "temperature": 0.1,
-        },
-        store=False,
-    )
+    attempts = [model]
+    if model == "gemma-4-26b-a4b-it":
+        attempts.append("gemma-4-31b-it")
+    else:
+        attempts.append(model)
+
+    interaction = None
+    last_exc: Exception | None = None
+    for idx, attempt_model in enumerate(attempts):
+        try:
+            interaction = client.interactions.create(
+                model=attempt_model,
+                system_instruction=system_instruction,
+                input=[
+                    {"type": "text", "text": user_prompt},
+                    image_part,
+                ],
+                response_format={
+                    "type": "text",
+                    "mime_type": "application/json",
+                    "schema": COMPLIANCE_JSON_SCHEMA,
+                },
+                generation_config={
+                    "max_output_tokens": 3000,
+                    "temperature": 0.1,
+                },
+                store=False,
+            )
+            break
+        except Exception as exc:
+            last_exc = exc
+            if idx == 0 and _is_transient_overload(exc):
+                time.sleep(1.5)
+                continue
+            if _is_transient_overload(exc):
+                raise UpstreamBusyError(
+                    "AI model is temporarily overloaded. Please retry in a few seconds."
+                ) from exc
+            raise
+
+    if interaction is None:
+        raise UpstreamBusyError("AI model is temporarily overloaded.") from last_exc
 
     raw_text = (interaction.output_text or "").strip()
     if not raw_text:
