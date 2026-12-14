@@ -47,12 +47,10 @@ def build_system_instruction(rulebook: dict) -> str:
         "Classify what each region is against the rulebook below.\n"
         "RULES:\n"
         "1. First decide is_packaging_label (false if blank, landscape, selfie, or non-packaging).\n"
-        "2. For every visible element matching a rulebook key, output an entry in `detected` with "
-        "`region_id` (e.g. 'R4' if a numbered box matches it, else ''), concise `value` (<= 40 chars; summarize long text), "
-        "`confidence` (0..1), and `status`. Omit `x1,y1,x2,y2` whenever `region_id` is set; only include normalized 0..1000 "
-        "`[x1,y1,x2,y2]` when `region_id` is empty. Omit `note` for `present` items; only add a short `note` (<= 8 words) for `warning` or `needs_review`.\n"
-        "3. Do NOT guess or fabricate elements that are not clearly visible; mark uncertain items `needs_review`.\n"
-        "4. Keep `summary` concise (<= 18 words).\n"
+        "2. ONLY include elements that are ACTUALLY VISIBLE on the label in `detected`. NEVER include missing, absent, 'Not found', or 'Not visible' elements in `detected` — omit them completely (the backend computes missing items automatically).\n"
+        "3. For every visible element matching a rulebook key, output `region_id` (e.g. 'R4' matching a numbered box, else ''), concise `value` (<= 40 chars; summarize long text), `confidence` (0..1), and `status`. Omit `x1,y1,x2,y2` whenever `region_id` is set; only include normalized 0..1000 `[x1,y1,x2,y2]` (`[left,top,right,bottom]`) when `region_id` is empty and the element is clearly visible. Never output `[0,0,0,0]`. Omit `note` for `present` items; only add a short `note` (<= 8 words) for `warning` or `needs_review`.\n"
+        "4. For `veg_nonveg_mark`, only detect it if an actual FSSAI square-with-dot/triangle symbol (green or brown) is clearly visible; never guess it from ingredients or brand logos.\n"
+        "5. Keep `summary` concise (<= 18 words).\n"
         f"<rulebook>{rules_json}</rulebook>"
     )
 

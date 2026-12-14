@@ -562,6 +562,7 @@ body {
   letter-spacing: 0.02em;
 }
 .badge-present { background: rgba(30, 126, 52, 0.1); color: var(--green); }
+.badge-warning { background: rgba(154, 91, 19, 0.12); color: var(--amber); }
 .badge-critical { background: rgba(201, 42, 42, 0.1); color: var(--red); }
 .badge-upcoming { background: rgba(67, 56, 202, 0.1); color: var(--indigo); }
 .badge-recommended { background: rgba(154, 91, 19, 0.1); color: var(--amber); }

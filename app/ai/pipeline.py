@@ -5,7 +5,7 @@ from app.ai.client import LLMComplianceOutput, call_gemini_inspector
 from app.ai.context import build_system_instruction, build_user_prompt
 from app.ai.rule_store import compute_rulebook_sha256, get_active_rulebook
 from app.config import ESCALATION_MODEL, PRIMARY_MODEL, estimate_cost_usd
-from app.cv.detectors import CVAnalysis, run_cv_pipeline
+from app.cv.detectors import CVAnalysis, box_edge_density, run_cv_pipeline
 from app.logging_utils import get_logger
 from app.schemas import (
     BBox,
@@ -46,6 +46,29 @@ def _needs_escalation(parsed: LLMComplianceOutput, cv: CVAnalysis, rulebook: dic
     return None
 
 
+_ABSENT_EXACT = {"none", "n/a", "na", "null", "missing", "absent", "unknown", "-"}
+_ABSENT_SUBSTRINGS = (
+    "not found",
+    "not visible",
+    "not clearly visible",
+    "not detected",
+    "not present",
+    "not shown",
+    "is missing",
+    "missing from",
+    "no symbol",
+    "absent",
+)
+
+
+def _is_absent_claim(value: str, note: str) -> bool:
+    v_low = value.strip().lower()
+    n_low = note.strip().lower()
+    if v_low in _ABSENT_EXACT:
+        return True
+    return any(tok in v_low or tok in n_low for tok in _ABSENT_SUBSTRINGS)
+
+
 def apply_grounding_and_reconcile(
     *,
     parsed: LLMComplianceOutput,
@@ -69,19 +92,30 @@ def apply_grounding_and_reconcile(
         if item.rule_key not in rule_lookup:
             continue
 
+        value = item.value.strip()
+        note = item.note.strip()
+        if _is_absent_claim(value, note):
+            continue
+
         rid = (item.region_id or "").strip().upper()
         if rid in region_map:
             bbox = _clamp_bbox(*region_map[rid].bbox)
             source = "hybrid"
             som_note = f"Grounded to OpenCV {rid} ({region_map[rid].kind})"
         else:
+            if item.x2 <= item.x1 or item.y2 <= item.y1:
+                continue
             bbox = _clamp_bbox(item.x1, item.y1, item.x2, item.y2)
+            bw = bbox.x2 - bbox.x1
+            bh = bbox.y2 - bbox.y1
+            if bw < 12 or bh < 12 or (bw * bh) < 200:
+                continue
+            if box_edge_density(cv, (bbox.x1, bbox.y1, bbox.x2, bbox.y2)) < 0.008:
+                continue
             source = model_source
             som_note = ""
 
         status = item.status
-        note = item.note
-        value = item.value.strip()
 
         # Grounding guard: present items must have non-empty evidence & non-degenerate box
         box_area = (bbox.x2 - bbox.x1) * (bbox.y2 - bbox.y1)
@@ -93,7 +127,8 @@ def apply_grounding_and_reconcile(
         if som_note:
             note = (note + f" | {som_note}").strip(" |")
 
-        seen_keys.add(item.rule_key)
+        if status in ("present", "warning"):
+            seen_keys.add(item.rule_key)
         detected.append(
             DetectedElement(
                 id=f"det_{idx + 1}",

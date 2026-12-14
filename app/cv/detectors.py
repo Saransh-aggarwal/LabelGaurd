@@ -26,6 +26,7 @@ class CVAnalysis:
     regions: list[CVRegion] = field(default_factory=list)
     text_density: float = 0.0
     cv_ms: float = 0.0
+    edge_map: np.ndarray | None = None
 
     @property
     def has_packaging_signals(self) -> bool:
@@ -38,6 +39,27 @@ def _norm_box(x: int, y: int, w: int, h: int, img_w: int, img_h: int) -> tuple[i
     x2 = max(x1 + 1, min(1000, int(round(((x + w) / img_w) * 1000))))
     y2 = max(y1 + 1, min(1000, int(round(((y + h) / img_h) * 1000))))
     return (x1, y1, x2, y2)
+
+
+def box_edge_density(cv: CVAnalysis, bbox: tuple[int, int, int, int]) -> float:
+    """Measure interior Canny edge density of a normalized 0..1000 box to reject blank space."""
+    if cv.edge_map is None:
+        return 1.0
+    h, w = cv.edge_map.shape[:2]
+    x1 = max(0, min(w - 1, int(round(bbox[0] * w / 1000.0))))
+    y1 = max(0, min(h - 1, int(round(bbox[1] * h / 1000.0))))
+    x2 = max(x1 + 1, min(w, int(round(bbox[2] * w / 1000.0))))
+    y2 = max(y1 + 1, min(h, int(round(bbox[3] * h / 1000.0))))
+    if (x2 - x1) >= 10:
+        x1 += 2
+        x2 -= 2
+    if (y2 - y1) >= 10:
+        y1 += 2
+        y2 -= 2
+    roi = cv.edge_map[y1:y2, x1:x2]
+    if roi.size == 0:
+        return 0.0
+    return float(np.count_nonzero(roi)) / float(roi.size)
 
 
 def _bbox_iou(a: tuple[int, int, int, int], b: tuple[int, int, int, int]) -> float:
@@ -94,6 +116,7 @@ def _propose_text_and_barcodes(enhanced_bgr: np.ndarray) -> tuple[list[tuple[str
     h_img, w_img = enhanced_bgr.shape[:2]
     img_area = float(h_img * w_img)
     gray = cv2.cvtColor(enhanced_bgr, cv2.COLOR_BGR2GRAY)
+    edges = cv2.Canny(gray, 50, 150)
     grad = cv2.morphologyEx(
         gray, cv2.MORPH_GRADIENT, cv2.getStructuringElement(cv2.MORPH_RECT, (3, 3))
     )
@@ -116,6 +139,11 @@ def _propose_text_and_barcodes(enhanced_bgr: np.ndarray) -> tuple[list[tuple[str
             if area < img_area * 0.0008 or area > img_area * 0.45:
                 continue
             if w < 18 or h < 8:
+                continue
+            ix = min(3, w // 6)
+            iy = min(3, h // 6)
+            interior = edges[y + iy : y + h - iy, x + ix : x + w - ix]
+            if interior.size == 0 or (np.count_nonzero(interior) / float(interior.size)) < 0.010:
                 continue
             if idx == 0:
                 covered_area += area
@@ -258,6 +286,7 @@ def run_cv_pipeline(image_bytes: bytes) -> CVAnalysis:
 
     regions, text_density = propose_regions(resized, enhanced)
     som_jpeg_bytes = render_som_overlay(resized, regions)
+    edge_map = cv2.Canny(cv2.cvtColor(resized, cv2.COLOR_BGR2GRAY), 50, 150)
 
     h, w = resized.shape[:2]
     cv_ms = round((time.perf_counter() - t0) * 1000.0, 2)
@@ -272,4 +301,5 @@ def run_cv_pipeline(image_bytes: bytes) -> CVAnalysis:
         regions=regions,
         text_density=text_density,
         cv_ms=cv_ms,
+        edge_map=edge_map,
     )

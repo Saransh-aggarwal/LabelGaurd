@@ -4,12 +4,13 @@ from pathlib import Path
 from unittest.mock import patch
 
 from fastapi.testclient import TestClient
-from PIL import Image
+from PIL import Image, ImageDraw
 
 from app.ai.cache import make_cache_key
 from app.ai.client import (
     InvalidApiKeyError,
     LLMComplianceOutput,
+    LLMDetectedItem,
     ModelOutputError,
     UpstreamQuotaError,
     _sanitize_llm_payload,
@@ -171,6 +172,93 @@ class ErrorHardeningTests(unittest.TestCase):
         )
         self.assertEqual(bad.status_code, 400)
         self.assertEqual(bad.json()["code"], "BAD_REQUEST")
+
+    def test_absent_claims_and_degenerate_boxes_routed_to_missing(self) -> None:
+        rb, _ = get_active_rulebook("fssai", "food")
+        sample = Path("app/static/samples/doritos_snack.jpg").read_bytes()
+        cv = run_cv_pipeline(sample)
+        parsed = LLMComplianceOutput(
+            is_packaging_label=True,
+            summary="Doritos label.",
+            detected=[
+                LLMDetectedItem(
+                    rule_key="veg_nonveg_mark",
+                    region_id="",
+                    status="needs_review",
+                    value="Not clearly visible",
+                    confidence=0.5,
+                    x1=0,
+                    y1=0,
+                    x2=0,
+                    y2=0,
+                    note="Veg/Non-veg symbol not detected on label",
+                ),
+                LLMDetectedItem(
+                    rule_key="fssai_license",
+                    region_id="",
+                    status="present",
+                    value="Not found",
+                    confidence=0.5,
+                    x1=100,
+                    y1=100,
+                    x2=200,
+                    y2=140,
+                ),
+                LLMDetectedItem(
+                    rule_key="mrp",
+                    region_id="",
+                    status="present",
+                    value="Rs 20",
+                    confidence=0.9,
+                    x1=0,
+                    y1=0,
+                    x2=0,
+                    y2=0,
+                ),
+            ],
+        )
+        detected, missing, ess_found, _, _ = apply_grounding_and_reconcile(
+            parsed=parsed, cv=cv, rulebook=rb, model_source="gemini_lite"
+        )
+        self.assertEqual(detected, [])
+        self.assertEqual(ess_found, 0)
+        missing_keys = {m.rule_key for m in missing}
+        self.assertIn("veg_nonveg_mark", missing_keys)
+        self.assertIn("fssai_license", missing_keys)
+        self.assertIn("mrp", missing_keys)
+
+    def test_phantom_blank_box_rejected_by_edge_density(self) -> None:
+        img = Image.new("RGB", (400, 400), (255, 255, 255))
+        draw = ImageDraw.Draw(img)
+        draw.rectangle((20, 20, 380, 90), outline=(0, 0, 0), width=3)
+        draw.text((40, 45), "NUTRITION FACTS ENERGY 100 KCAL", fill=(0, 0, 0))
+        buf = io.BytesIO()
+        img.save(buf, format="JPEG", quality=95)
+        cv = run_cv_pipeline(buf.getvalue())
+        rb, _ = get_active_rulebook("fssai", "food")
+
+        parsed = LLMComplianceOutput(
+            is_packaging_label=True,
+            summary="Synthetic.",
+            detected=[
+                LLMDetectedItem(
+                    rule_key="veg_nonveg_mark",
+                    region_id="",
+                    status="present",
+                    value="Green dot",
+                    confidence=0.8,
+                    x1=100,
+                    y1=600,
+                    x2=300,
+                    y2=850,
+                )
+            ],
+        )
+        detected, missing, _, _, _ = apply_grounding_and_reconcile(
+            parsed=parsed, cv=cv, rulebook=rb, model_source="gemini_lite"
+        )
+        self.assertEqual(detected, [])
+        self.assertIn("veg_nonveg_mark", {m.rule_key for m in missing})
 
 
 if __name__ == "__main__":

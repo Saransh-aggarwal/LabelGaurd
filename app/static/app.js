@@ -281,28 +281,37 @@ function renderReport(report) {
   els.detectedCount.textContent = report.detected.length;
 
   for (const d of report.detected) {
-    const rect = document.createElementNS("http://www.w3.org/2000/svg", "rect");
-    rect.setAttribute("x", d.bbox.x1);
-    rect.setAttribute("y", d.bbox.y1);
-    rect.setAttribute("width", Math.max(4, d.bbox.x2 - d.bbox.x1));
-    rect.setAttribute("height", Math.max(4, d.bbox.y2 - d.bbox.y1));
-    rect.setAttribute(
-      "class",
-      `bbox-rect status-${d.status} ${d.source === "opencv" ? "source-opencv" : ""}`
-    );
-    rect.dataset.id = d.id;
-    rect.addEventListener("mouseenter", () => setActiveElement(d.id));
-    rect.addEventListener("mouseleave", () => setActiveElement(null));
-    rect.addEventListener("click", () => {
-      switchTab("detected");
-      setActiveElement(d.id);
-    });
-    els.overlaySvg.appendChild(rect);
+    const bw = d.bbox.x2 - d.bbox.x1;
+    const bh = d.bbox.y2 - d.bbox.y1;
+    if (bw >= 10 && bh >= 10) {
+      const rect = document.createElementNS("http://www.w3.org/2000/svg", "rect");
+      rect.setAttribute("x", d.bbox.x1);
+      rect.setAttribute("y", d.bbox.y1);
+      rect.setAttribute("width", bw);
+      rect.setAttribute("height", bh);
+      rect.setAttribute(
+        "class",
+        `bbox-rect status-${d.status} ${d.source === "opencv" ? "source-opencv" : ""}`
+      );
+      rect.dataset.id = d.id;
+      rect.addEventListener("mouseenter", () => setActiveElement(d.id));
+      rect.addEventListener("mouseleave", () => setActiveElement(null));
+      rect.addEventListener("click", () => {
+        switchTab("detected");
+        setActiveElement(d.id);
+      });
+      els.overlaySvg.appendChild(rect);
+    }
 
     const row = document.createElement("div");
     row.className = "item-card detected-row";
     row.dataset.id = d.id;
-    const srcBadge = d.source === "opencv" || d.source === "hybrid" ? "badge-opencv" : "badge-present";
+    const srcBadge =
+      d.status === "warning" || d.status === "needs_review"
+        ? "badge-warning"
+        : d.source === "opencv" || d.source === "hybrid"
+          ? "badge-opencv"
+          : "badge-present";
     row.innerHTML = `
       <div class="item-top">
         <strong>${escapeHtml(d.label)}</strong>
