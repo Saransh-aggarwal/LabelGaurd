@@ -40,6 +40,7 @@ const BYOK_STORAGE_KEY = "labelguard_gemini_api_key";
 let rulebooks = [];
 let currentReport = null;
 let stagedBlob = null;
+let previewObjectUrl = null;
 let isInspecting = false;
 
 function getByokKey() {
@@ -104,39 +105,46 @@ async function init() {
   updateByokButton();
   setWorkflowStep(1);
 
-  const [catRes, quotaRes] = await Promise.all([
-    fetch("/api/categories"),
-    fetch("/api/quota"),
-  ]);
-  const catData = await catRes.json();
-  rulebooks = catData.rulebooks || [];
-
-  const standards = new Map();
-  for (const r of rulebooks) {
-    standards.set(r.standard_code, r.standard);
-  }
-  els.standardSelect.innerHTML = "";
-  for (const [code, label] of standards.entries()) {
-    const opt = document.createElement("option");
-    opt.value = code;
-    opt.textContent = label;
-    els.standardSelect.appendChild(opt);
-  }
-  populateCategories();
-
-  if (quotaRes.ok) {
-    updateQuotaUI(await quotaRes.json());
-  }
-
-  const sampleParam = new URLSearchParams(window.location.search).get("sample");
-  if (sampleParam) {
-    const match = Array.from(document.querySelectorAll("[data-sample]")).find((btn) =>
-      btn.dataset.sample.includes(sampleParam)
-    );
-    if (match) {
-      await loadSampleButton(match);
-      runInspection();
+  try {
+    const [catRes, quotaRes] = await Promise.all([
+      fetch("/api/categories"),
+      fetch("/api/quota"),
+    ]);
+    if (!catRes.ok) {
+      throw new Error(`Failed to load rulebooks (${catRes.status})`);
     }
+    const catData = await catRes.json();
+    rulebooks = catData.rulebooks || [];
+
+    const standards = new Map();
+    for (const r of rulebooks) {
+      standards.set(r.standard_code, r.standard);
+    }
+    els.standardSelect.innerHTML = "";
+    for (const [code, label] of standards.entries()) {
+      const opt = document.createElement("option");
+      opt.value = code;
+      opt.textContent = label;
+      els.standardSelect.appendChild(opt);
+    }
+    populateCategories();
+
+    if (quotaRes.ok) {
+      updateQuotaUI(await quotaRes.json());
+    }
+
+    const sampleParam = new URLSearchParams(window.location.search).get("sample");
+    if (sampleParam) {
+      const match = Array.from(document.querySelectorAll("[data-sample]")).find((btn) =>
+        btn.dataset.sample.includes(sampleParam)
+      );
+      if (match) {
+        await loadSampleButton(match);
+        runInspection();
+      }
+    }
+  } catch (err) {
+    setBanner(`Initialization error: ${err.message}`, "error");
   }
 }
 
@@ -146,7 +154,7 @@ async function compressImageForUpload(fileOrBlob) {
     const url = URL.createObjectURL(fileOrBlob);
     img.onload = () => {
       URL.revokeObjectURL(url);
-      const maxDim = 1600;
+      const maxDim = 1024;
       let { width, height } = img;
       if (Math.max(width, height) > maxDim) {
         const scale = maxDim / Math.max(width, height);
@@ -161,7 +169,7 @@ async function compressImageForUpload(fileOrBlob) {
       canvas.toBlob(
         (blob) => (blob ? resolve(blob) : reject(new Error("Compression failed"))),
         "image/jpeg",
-        0.88
+        0.82
       );
     };
     img.onerror = () => {
@@ -338,7 +346,11 @@ function stageBlob(blob, labelName = "Label") {
   setWorkflowStep(1);
   els.emptyState.classList.add("hidden");
   els.imageWrapper.classList.remove("hidden");
-  els.previewImg.src = URL.createObjectURL(blob);
+  if (previewObjectUrl) {
+    URL.revokeObjectURL(previewObjectUrl);
+  }
+  previewObjectUrl = URL.createObjectURL(blob);
+  els.previewImg.src = previewObjectUrl;
   els.overlaySvg.innerHTML = "";
   els.hoverTooltip.classList.add("hidden");
   els.inspectBtn.disabled = false;
@@ -379,6 +391,25 @@ async function runInspection() {
       openByokModal("Your 3 free inspections are used. Paste your own Gemini API key to continue.");
       return;
     }
+    if (data?.code === "SERVER_QUOTA_EXHAUSTED") {
+      setWorkflowStep(1);
+      setBanner(data.detail || "Server free-tier token limit reached. Enter your own Gemini API key.", "error");
+      openByokModal(
+        "The server's free-tier token limit is temporarily exhausted. Paste your own free Gemini API key (from aistudio.google.com) to continue immediately."
+      );
+      return;
+    }
+    if (data?.code === "INVALID_API_KEY") {
+      setWorkflowStep(1);
+      setBanner(data.detail || "Invalid Gemini API key.", "error");
+      openByokModal("Your Gemini API key was rejected as invalid. Please check or replace it.");
+      return;
+    }
+    if (data?.code === "BYOK_RATE_LIMITED") {
+      setWorkflowStep(1);
+      setBanner(data.detail || "Your Gemini API key hit its rate limit. Wait a minute or switch keys.", "error");
+      return;
+    }
     if (!res.ok || !data) {
       setWorkflowStep(1);
       let msg = data?.detail;
@@ -390,6 +421,9 @@ async function runInspection() {
         } else {
           msg = `Server error (${res.status}). Please try again.`;
         }
+      }
+      if (res.status >= 500 && data?.request_id) {
+        msg = `${msg} (Ref: ${data.request_id})`;
       }
       setBanner(msg, "error");
       return;
@@ -420,7 +454,11 @@ els.standardSelect.addEventListener("change", populateCategories);
 els.fileInput.addEventListener("change", (e) => {
   if (isInspecting) return;
   document.querySelectorAll(".sample-card").forEach((b) => b.classList.remove("active"));
-  if (e.target.files?.[0]) stageBlob(e.target.files[0], e.target.files[0].name);
+  const file = e.target.files?.[0];
+  if (file) {
+    stageBlob(file, file.name);
+    els.fileInput.value = "";
+  }
 });
 
 els.dropzone.addEventListener("dragover", (e) => {
@@ -444,10 +482,17 @@ async function loadSampleButton(btn) {
   els.standardSelect.value = btn.dataset.std;
   populateCategories();
   els.categorySelect.value = btn.dataset.cat;
-  const res = await fetch(btn.dataset.sample);
-  const blob = await res.blob();
-  const title = btn.querySelector("strong")?.textContent || "Sample";
-  stageBlob(blob, title);
+  try {
+    const res = await fetch(btn.dataset.sample);
+    if (!res.ok) {
+      throw new Error(`Could not load sample (${res.status})`);
+    }
+    const blob = await res.blob();
+    const title = btn.querySelector("strong")?.textContent || "Sample";
+    stageBlob(blob, title);
+  } catch (err) {
+    setBanner(`Failed to load sample: ${err.message}`, "error");
+  }
 }
 
 document.querySelectorAll("[data-sample]").forEach((btn) => {

@@ -6,7 +6,10 @@ import uuid
 from fastapi import Request, Response
 
 from app.config import FREE_TRIES_LIMIT, GEMINI_API_KEY, QUOTA_SECRET
+from app.logging_utils import get_logger
 from app.schemas import QuotaInfo
+
+logger = get_logger("ai.quota")
 
 COOKIE_NAME = "label_quota"
 # Warm-instance fallback counter keyed by client IP (ephemeral on serverless, paired with signed cookie)
@@ -42,7 +45,11 @@ def _decode_cookie(token: str | None) -> dict | None:
         data = json.loads(raw.decode())
         if isinstance(data, dict) and isinstance(data.get("used"), int):
             return data
-    except Exception:
+    except Exception as exc:
+        logger.warning(
+            "quota_cookie_decode_failed",
+            extra={"stage": "quota", "exc_type": type(exc).__name__, "exc_msg": str(exc)[:200]},
+        )
         return None
     return None
 

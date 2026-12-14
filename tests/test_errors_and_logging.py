@@ -1,0 +1,140 @@
+import io
+import unittest
+from pathlib import Path
+from unittest.mock import patch
+
+from fastapi.testclient import TestClient
+from PIL import Image
+
+from app.ai.client import (
+    InvalidApiKeyError,
+    LLMComplianceOutput,
+    ModelOutputError,
+    UpstreamQuotaError,
+    _sanitize_llm_payload,
+    extract_first_json_object,
+)
+from app.ai.pipeline import apply_grounding_and_reconcile
+from app.ai.rule_store import get_active_rulebook
+from app.cv.detectors import run_cv_pipeline
+from app.main import app
+
+
+def _dummy_jpeg_bytes() -> bytes:
+    img = Image.new("RGB", (240, 240), (245, 245, 245))
+    buf = io.BytesIO()
+    img.save(buf, format="JPEG")
+    return buf.getvalue()
+
+
+class ErrorHardeningTests(unittest.TestCase):
+    def test_extract_first_json_object_handles_trailing_extra_data(self) -> None:
+        raw = '```json\n{"is_packaging_label":true,"summary":"ok","detected":[]}\n```\nExtra trailing commentary {"second": 2}'
+        obj = extract_first_json_object(raw)
+        self.assertEqual(obj["is_packaging_label"], True)
+        self.assertEqual(obj["summary"], "ok")
+
+    def test_extract_first_json_object_raises_on_empty_or_invalid(self) -> None:
+        with self.assertRaises(ModelOutputError):
+            extract_first_json_object("")
+        with self.assertRaises(ModelOutputError):
+            extract_first_json_object("No JSON here")
+
+    def test_sanitize_llm_payload_normalizes_missing_coords_and_percent_conf(self) -> None:
+        raw = {
+            "is_packaging_label": True,
+            "summary": None,
+            "detected": [
+                {
+                    "rule_key": "product_name",
+                    "region_id": "R1",
+                    "status": "unknown_status",
+                    "value": "Maggi",
+                    "confidence": 95,
+                    "note": None,
+                }
+            ],
+        }
+        cleaned = _sanitize_llm_payload(raw)
+        parsed = LLMComplianceOutput.model_validate(cleaned)
+        self.assertEqual(parsed.summary, "")
+        self.assertEqual(parsed.missing_keys, [])
+        self.assertEqual(parsed.detected[0].status, "needs_review")
+        self.assertAlmostEqual(parsed.detected[0].confidence, 0.95)
+        self.assertEqual(parsed.detected[0].x1, 0)
+
+    def test_duplicate_rule_key_does_not_inflate_essentials_found(self) -> None:
+        rb, _ = get_active_rulebook("fda", "food")
+        sample = Path("app/static/samples/maggi_fda.jpg").read_bytes()
+        cv = run_cv_pipeline(sample)
+        first_key = rb["essentials"][0]["key"]
+        parsed = LLMComplianceOutput.model_validate(
+            {
+                "is_packaging_label": True,
+                "summary": "ok",
+                "detected": [
+                    {
+                        "rule_key": first_key,
+                        "region_id": cv.regions[0].id,
+                        "status": "present",
+                        "value": "A",
+                        "confidence": 0.9,
+                    },
+                    {
+                        "rule_key": first_key,
+                        "region_id": cv.regions[1].id,
+                        "status": "present",
+                        "value": "B",
+                        "confidence": 0.9,
+                    },
+                ],
+            }
+        )
+        _, _, ess_found, _, _ = apply_grounding_and_reconcile(
+            parsed=parsed, cv=cv, rulebook=rb, model_source="gemini_lite"
+        )
+        self.assertEqual(ess_found, 1)
+
+    def test_api_inspect_maps_429_and_401_to_byok_codes_with_request_id(self) -> None:
+        client = TestClient(app)
+        jpg = _dummy_jpeg_bytes()
+
+        with patch("app.main.resolve_api_key", return_value=("server-key", "free_tier")), patch(
+            "app.main.inspect_label", side_effect=UpstreamQuotaError("429 RESOURCE_EXHAUSTED")
+        ):
+            res = client.post(
+                "/api/inspect",
+                files={"file": ("label.jpg", jpg, "image/jpeg")},
+                data={"standard": "fda", "category": "food"},
+            )
+            self.assertEqual(res.status_code, 429)
+            body = res.json()
+            self.assertEqual(body["code"], "SERVER_QUOTA_EXHAUSTED")
+            self.assertTrue(body.get("request_id"))
+            self.assertEqual(res.headers.get("x-request-id"), body["request_id"])
+
+        with patch("app.main.resolve_api_key", return_value=("user-key", "byok")), patch(
+            "app.main.inspect_label", side_effect=UpstreamQuotaError("429 RESOURCE_EXHAUSTED")
+        ):
+            res = client.post(
+                "/api/inspect",
+                files={"file": ("label.jpg", jpg, "image/jpeg")},
+                data={"standard": "fda", "category": "food"},
+            )
+            self.assertEqual(res.status_code, 429)
+            self.assertEqual(res.json()["code"], "BYOK_RATE_LIMITED")
+
+        with patch("app.main.resolve_api_key", return_value=("bad-key", "byok")), patch(
+            "app.main.inspect_label", side_effect=InvalidApiKeyError("API_KEY_INVALID")
+        ):
+            res = client.post(
+                "/api/inspect",
+                files={"file": ("label.jpg", jpg, "image/jpeg")},
+                data={"standard": "fda", "category": "food"},
+            )
+            self.assertEqual(res.status_code, 401)
+            self.assertEqual(res.json()["code"], "INVALID_API_KEY")
+
+
+if __name__ == "__main__":
+    unittest.main()

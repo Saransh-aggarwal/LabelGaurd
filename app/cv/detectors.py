@@ -245,7 +245,7 @@ def render_som_overlay(bgr_img: np.ndarray, regions: list[CVRegion]) -> bytes:
             cv2.LINE_AA,
         )
 
-    return encode_jpeg_bytes(canvas, quality=84)
+    return encode_jpeg_bytes(canvas, quality=78)
 
 
 def run_cv_pipeline(image_bytes: bytes) -> CVAnalysis:
@@ -254,7 +254,7 @@ def run_cv_pipeline(image_bytes: bytes) -> CVAnalysis:
     raw_img, mime_type, blur_score, is_blurry = validate_and_decode_image(image_bytes)
     resized = resize_for_pipeline(raw_img)
     enhanced = enhance_contrast_clahe(resized)
-    jpeg_bytes = encode_jpeg_bytes(resized, quality=82)
+    jpeg_bytes = encode_jpeg_bytes(resized, quality=80)
 
     regions, text_density = propose_regions(resized, enhanced)
     som_jpeg_bytes = render_som_overlay(resized, regions)

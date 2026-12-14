@@ -6,6 +6,7 @@ from app.ai.context import build_system_instruction, build_user_prompt
 from app.ai.rule_store import compute_rulebook_sha256, get_active_rulebook
 from app.config import ESCALATION_MODEL, PRIMARY_MODEL, estimate_cost_usd
 from app.cv.detectors import CVAnalysis, run_cv_pipeline
+from app.logging_utils import get_logger
 from app.schemas import (
     BBox,
     ComplianceReport,
@@ -15,6 +16,8 @@ from app.schemas import (
     QuotaInfo,
     Telemetry,
 )
+
+logger = get_logger("ai.pipeline")
 
 
 def _clamp_bbox(x1: int, y1: int, x2: int, y2: int) -> BBox:
@@ -142,8 +145,8 @@ def apply_grounding_and_reconcile(
                 )
             )
 
-    essentials_found = sum(
-        1 for d in detected if d.rule_key in essential_keys and d.status in ("present", "warning")
+    essentials_found = len(
+        {d.rule_key for d in detected if d.rule_key in essential_keys and d.status in ("present", "warning")}
     )
     essentials_total = len(essentials)
     return detected, missing, essentials_found, essentials_total, grounding_downgrades
@@ -231,10 +234,24 @@ def inspect_label(
         rulebook=rulebook,
         model_source=model_source,
     )
-    score_pct = int(round((ess_found / ess_total) * 100)) if ess_total > 0 else 0
+    score_pct = min(100, int(round((ess_found / ess_total) * 100))) if ess_total > 0 else 0
     cost_usd = estimate_cost_usd(model_used, total_in, total_cached, total_out)
 
     total_ms = round((time.perf_counter() - t_total) * 1000.0, 2)
+    logger.info(
+        "inspection_complete",
+        extra={
+            "model": model_used,
+            "cv_ms": cv.cv_ms,
+            "llm_ms": llm_ms,
+            "total_ms": total_ms,
+            "tokens_in": total_in,
+            "tokens_out": total_out,
+            "cache_hit": False,
+            "score_pct": score_pct,
+            "auth_mode": auth_mode,
+        },
+    )
     report = ComplianceReport(
         standard=rulebook["standard"],
         category=rulebook["category"],

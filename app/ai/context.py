@@ -48,11 +48,11 @@ def build_system_instruction(rulebook: dict) -> str:
         "RULES:\n"
         "1. First decide is_packaging_label (false if blank, landscape, selfie, or non-packaging).\n"
         "2. For every visible element matching a rulebook key, output an entry in `detected` with "
-        "`region_id` (e.g. 'R4' if a numbered box matches it, else ''), normalized 0..1000 fallback "
-        "coordinates [x1,y1,x2,y2], concise extracted value (<= 60 chars; summarize long ingredient or legal text instead of copying verbatim), confidence 0..1, status, and note (<= 12 words).\n"
+        "`region_id` (e.g. 'R4' if a numbered box matches it, else ''), concise `value` (<= 40 chars; summarize long text), "
+        "`confidence` (0..1), and `status`. Omit `x1,y1,x2,y2` whenever `region_id` is set; only include normalized 0..1000 "
+        "`[x1,y1,x2,y2]` when `region_id` is empty. Omit `note` for `present` items; only add a short `note` (<= 8 words) for `warning` or `needs_review`.\n"
         "3. Do NOT guess or fabricate elements that are not clearly visible; mark uncertain items `needs_review`.\n"
-        "4. Include every absent rulebook key in `missing_keys`.\n"
-        "5. Keep `summary` concise (<= 25 words).\n"
+        "4. Keep `summary` concise (<= 18 words).\n"
         f"<rulebook>{rules_json}</rulebook>"
     )
 

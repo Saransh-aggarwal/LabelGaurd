@@ -10,6 +10,7 @@ from typing import Literal
 from google import genai
 from pydantic import BaseModel, Field
 
+from app.ai.client import extract_first_json_object
 from app.config import (
     CACHE_DB_PATH,
     PRIMARY_MODEL,
@@ -19,6 +20,9 @@ from app.config import (
     UPSTASH_REDIS_REST_TOKEN,
     UPSTASH_REDIS_REST_URL,
 )
+from app.logging_utils import get_logger
+
+logger = get_logger("ai.rule_store")
 
 AUTHORITATIVE_DOMAINS = (
     "fssai.gov.in",
@@ -138,7 +142,11 @@ def _cache_get(key: str) -> dict | None:
             res = _upstash_request(f"get/{urllib.parse.quote(key, safe='')}")
             raw = res.get("result") if res else None
             return json.loads(raw) if raw else None
-        except Exception:
+        except Exception as exc:
+            logger.warning(
+                "rulebook_upstash_get_failed",
+                extra={"stage": "rule_store", "exc_type": type(exc).__name__, "exc_msg": str(exc)[:200]},
+            )
             return None
 
     try:
@@ -154,7 +162,11 @@ def _cache_get(key: str) -> dict | None:
                 conn.execute("DELETE FROM rulebook_cache WHERE cache_key = ?", (key,))
                 return None
             return json.loads(payload_json)
-    except Exception:
+    except Exception as exc:
+        logger.warning(
+            "rulebook_sqlite_get_failed",
+            extra={"stage": "rule_store", "exc_type": type(exc).__name__, "exc_msg": str(exc)[:200]},
+        )
         return None
 
 
@@ -165,8 +177,11 @@ def _cache_set(key: str, payload: dict, ttl_seconds: int = RULEBOOK_REFRESH_TTL_
             body = json.dumps(["SETEX", key, ttl_seconds, raw]).encode("utf-8")
             _upstash_request("", body=body)
             return
-        except Exception:
-            pass
+        except Exception as exc:
+            logger.warning(
+                "rulebook_upstash_set_failed",
+                extra={"stage": "rule_store", "exc_type": type(exc).__name__, "exc_msg": str(exc)[:200]},
+            )
 
     try:
         with _sqlite_connect() as conn:
@@ -177,8 +192,11 @@ def _cache_set(key: str, payload: dict, ttl_seconds: int = RULEBOOK_REFRESH_TTL_
                 """,
                 (key, raw, time.time() + ttl_seconds),
             )
-    except Exception:
-        pass
+    except Exception as exc:
+        logger.warning(
+            "rulebook_sqlite_set_failed",
+            extra={"stage": "rule_store", "exc_type": type(exc).__name__, "exc_msg": str(exc)[:200]},
+        )
 
 
 def check_fda_federal_register(since_date: str, last_document_id: str) -> dict | None:
@@ -210,7 +228,11 @@ def check_fda_federal_register(since_date: str, last_document_id: str) -> dict |
             "publication_date": str(top.get("publication_date") or ""),
             "html_url": str(top.get("html_url") or ""),
         }
-    except Exception:
+    except Exception as exc:
+        logger.warning(
+            "federal_register_check_failed",
+            extra={"stage": "rule_store", "exc_type": type(exc).__name__, "exc_msg": str(exc)[:200]},
+        )
         return None
 
 
@@ -255,7 +277,11 @@ def validate_and_merge_rulebook(
         merged["upcoming"] = upcoming_raw
         validated = RulebookModel.model_validate(merged)
         return validated.model_dump()
-    except Exception:
+    except Exception as exc:
+        logger.warning(
+            "rulebook_validation_failed",
+            extra={"stage": "rule_store", "exc_type": type(exc).__name__, "exc_msg": str(exc)[:200]},
+        )
         return None
 
 
@@ -269,7 +295,14 @@ def fetch_grounded_rulebook_update(
     last_document_id: str = "",
 ) -> dict | None:
     """Use Gemini Interactions + google_search grounding to extract latest/upcoming rules."""
-    client = genai.Client(api_key=api_key)
+    if PRIMARY_MODEL.startswith("gemma-"):
+        logger.info(
+            "rulebook_grounded_search_skipped",
+            extra={"model": PRIMARY_MODEL, "stage": "rule_store"},
+        )
+        return None
+
+    client = genai.Client(api_key=api_key, http_options={"timeout": 10000})
     prompt = (
         f"Search official government sources ({standard_code.upper()} for {category_code} packaging labels) "
         f"for any new or upcoming mandatory labeling amendments. Context: {trigger_note}. "
@@ -286,14 +319,15 @@ def fetch_grounded_rulebook_update(
             generation_config={"max_output_tokens": 1800, "temperature": 0.1},
             store=False,
         )
-        raw_text = (interaction.output_text or "").strip()
-        if raw_text.startswith("```"):
-            raw_text = raw_text.strip("`").removeprefix("json").strip()
-        candidate = json.loads(raw_text)
+        candidate = extract_first_json_object(interaction.output_text or "")
         return validate_and_merge_rulebook(
             base_rulebook, candidate, last_document_id=last_document_id
         )
-    except Exception:
+    except Exception as exc:
+        logger.warning(
+            "rulebook_grounded_search_failed",
+            extra={"model": PRIMARY_MODEL, "stage": "rule_store", "exc_type": type(exc).__name__, "exc_msg": str(exc)[:200]},
+        )
         return None
 
 

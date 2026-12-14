@@ -29,10 +29,10 @@ FREE_TRIES_LIMIT: int = int(os.getenv("FREE_TRIES_LIMIT", "3"))
 
 PRIMARY_MODEL: str = os.getenv("PRIMARY_MODEL", "gemma-4-26b-a4b-it")
 ESCALATION_MODEL: str = os.getenv("ESCALATION_MODEL", "gemma-4-26b-a4b-it")
-LLM_TIMEOUT_MS: int = int(os.getenv("LLM_TIMEOUT_MS", "45000"))
+LLM_TIMEOUT_MS: int = int(os.getenv("LLM_TIMEOUT_MS", "24000"))
 
 MAX_IMAGE_BYTES: int = 4_200_000
-MAX_IMAGE_DIM: int = 896
+MAX_IMAGE_DIM: int = 768
 BLUR_LAPLACIAN_THRESHOLD: float = 45.0
 BLUR_HARD_REJECT_THRESHOLD: float = 15.0
 
