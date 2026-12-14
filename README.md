@@ -18,7 +18,34 @@ AI-powered packaging label compliance inspector that combines **OpenCV Set-of-Ma
 - **Serverless 3-Try Quota + BYOK**: HMAC-SHA256 signed `HttpOnly` cookie (`QUOTA_SECRET`) + IP fallback gives each visitor 3 free inspections before prompting for their own Gemini API key (`X-Gemini-Api-Key`, stored only in browser `sessionStorage`).
 - **Free-Tier Cost Optimization**: Defaults to `gemma-4-26b-a4b-it` (`$0.00` free tier), SHA-256 response caching keyed by `(image_bytes, standard, category, rulebook_sha256)`, and static `<rulebook>` system prefixes.
 
-For the full Mermaid code graph, request lifecycle diagram, file-by-file map, and architectural Know-How/Know-Why, see [ARCHITECTURE.md](ARCHITECTURE.md).
+For the full module dependency graph, sequence diagram, and architectural Know-How/Know-Why, see [ARCHITECTURE.md](ARCHITECTURE.md).
+
+---
+
+## Architecture
+
+```mermaid
+flowchart LR
+    UI["Browser SPA<br/>(<=1024px resize, SVG hover,<br/>auto-BYOK on 402 / 429 / 401)"]
+    API["FastAPI + Middleware<br/>(X-Request-Id, JSON logs to stderr)"]
+    QUOTA["Quota & Auth<br/>(3-try HMAC cookie + BYOK)"]
+    RULES["3-Tier Rulebook Engine<br/>(Bundled v2 -> Redis/SQLite -> FedReg)"]
+    CV["OpenCV Guards & SoM<br/>(magic bytes, blur gate, 768px,<br/>CLAHE, R1..R24 boxes)"]
+    CACHE["Two-Layer SHA-256 Cache<br/>(In-memory hot + /tmp SQLite)"]
+    LLM["Gemma 4 Vision Client<br/>(gemma-4-26b-a4b-it -> 31b fallback,<br/>slim schema, raw_decode, 429/401 taxonomy)"]
+    PIPE["Grounding & Reconcile<br/>(SoM snap, deduplicated score,<br/>missing + upcoming rules)"]
+
+    UI -->|"POST /api/inspect"| API
+    API --> QUOTA
+    QUOTA -->|"Pass"| PIPE
+    PIPE --> RULES
+    PIPE --> CV
+    CV --> CACHE
+    CACHE -->|"Hit"| PIPE
+    CACHE -->|"Miss"| LLM
+    LLM --> PIPE
+    PIPE -->|"ComplianceReport"| UI
+```
 
 ---
 
