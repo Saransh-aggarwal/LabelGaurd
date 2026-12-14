@@ -1,0 +1,79 @@
+{
+  "id": "food_fda",
+  "schema_version": "v2",
+  "last_checked": "2026-12-12",
+  "last_document_id": "",
+  "standard": "FDA (US)",
+  "standard_code": "fda",
+  "category": "Packaged Food",
+  "category_code": "food",
+  "essentials": [
+    {
+      "key": "product_name",
+      "label": "Statement of Identity (Product Name)",
+      "reason": "21 CFR 101.3 requires the common or usual name on the Principal Display Panel.",
+      "fix_guidance": "Place the product name prominently on the front Principal Display Panel."
+    },
+    {
+      "key": "net_quantity",
+      "label": "Net Quantity of Contents",
+      "reason": "21 CFR 101.7 requires dual US customary (oz/lb) and metric (g/ml) units in the lower 30% of PDP.",
+      "fix_guidance": "Print e.g. 'NET WT 5.3 OZ (150g)' in the bottom 30% of the front panel."
+    },
+    {
+      "key": "nutrition_facts",
+      "label": "Nutrition Facts Panel",
+      "reason": "21 CFR 101.9 requires standardized Nutrition Facts with Serving Size, Calories, and % Daily Value.",
+      "fix_guidance": "Add the standard FDA Nutrition Facts box with bold Calories and %DV."
+    },
+    {
+      "key": "ingredients",
+      "label": "Ingredients List",
+      "reason": "21 CFR 101.4 requires ingredients listed in descending order of predominance by weight.",
+      "fix_guidance": "Add 'INGREDIENTS:' in descending order by weight."
+    },
+    {
+      "key": "allergen_statement",
+      "label": "Major Allergen Declaration (FALCPA/FASTER)",
+      "reason": "Must declare any of the 9 major US allergens (milk, eggs, fish, shellfish, tree nuts, peanuts, wheat, soy, sesame).",
+      "fix_guidance": "Add 'CONTAINS: ...' immediately after or within the ingredients list."
+    },
+    {
+      "key": "distributor_address",
+      "label": "Manufacturer / Packer / Distributor Address",
+      "reason": "21 CFR 101.5 requires name and place of business (city, state, ZIP).",
+      "fix_guidance": "Add 'Distributed by [Company], [City, State ZIP]'."
+    }
+  ],
+  "recommended": [
+    {
+      "key": "barcode",
+      "label": "UPC Barcode",
+      "reason": "Standard US retail GS1/UPC-A scanning code.",
+      "fix_guidance": "Include UPC-A barcode."
+    },
+    {
+      "key": "best_by_date",
+      "label": "Best By / Sell By Date",
+      "reason": "Standard consumer freshness indicator (mandatory on infant formula).",
+      "fix_guidance": "Print 'Best By MM/DD/YYYY' and lot code."
+    },
+    {
+      "key": "storage_instructions",
+      "label": "Storage Instructions",
+      "reason": "Consumer guidance for freshness and food safety.",
+      "fix_guidance": "Add 'Keep refrigerated' or 'Store in a cool, dry place'."
+    }
+  ],
+  "upcoming": [
+    {
+      "key": "fda_2028_uniform_compliance",
+      "label": "FDA 2028 Uniform Compliance Window (2025-2026 Final Rules)",
+      "reason": "Final FDA food labeling rules published in 2025-2026 align to the Jan 1, 2028 Uniform Compliance Date.",
+      "fix_guidance": "Audit any new 2025-2026 front-of-pack or allergen/sodium updates before Jan 1, 2028 print runs.",
+      "announced_date": "2025-01-01",
+      "effective_date": "2028-01-01",
+      "source_url": "https://www.fda.gov"
+    }
+  ]
+}

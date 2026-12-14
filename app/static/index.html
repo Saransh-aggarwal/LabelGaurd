@@ -1,0 +1,177 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>LabelGuard — Packaging Compliance Inspector</title>
+  <link rel="stylesheet" href="/static/styles.css" />
+</head>
+<body>
+  <header class="topbar">
+    <div class="brand">
+      <div class="brand-mark" aria-hidden="true">
+        <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round">
+          <path d="M9 11l3 3L22 4" />
+          <path d="M21 12v7a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h11" />
+        </svg>
+      </div>
+      <span class="brand-name">LabelGuard</span>
+    </div>
+
+    <div class="controls">
+      <label class="select-wrap">
+        <span>Standard</span>
+        <select id="standardSelect"></select>
+      </label>
+      <label class="select-wrap">
+        <span>Category</span>
+        <select id="categorySelect"></select>
+      </label>
+      <button id="quotaPill" class="pill-status" type="button" title="Manage Gemini API Key">
+        <span id="quotaCount">3 / 3 free</span>
+        <span class="pill-sep">·</span>
+        <span id="byokStatus">API Key</span>
+      </button>
+    </div>
+  </header>
+
+  <nav class="workflow-bar" aria-label="Inspection workflow">
+    <div class="workflow-inner">
+      <div id="wfStep1" class="wf-step active">
+        <span class="wf-num">1</span>
+        <span>Choose label &amp; standard</span>
+      </div>
+      <span class="wf-divider" aria-hidden="true"></span>
+      <div id="wfStep2" class="wf-step">
+        <span class="wf-num">2</span>
+        <span>OpenCV proposes regions</span>
+      </div>
+      <span class="wf-divider" aria-hidden="true"></span>
+      <div id="wfStep3" class="wf-step">
+        <span class="wf-num">3</span>
+        <span>Gemma 4 audits compliance</span>
+      </div>
+    </div>
+  </nav>
+
+  <main class="workspace">
+    <section class="pane pane-canvas">
+      <div class="toolbar">
+        <div class="samples">
+          <button class="sample-card" type="button" data-sample="/static/samples/maggi_fda.jpg" data-std="fda" data-cat="food">
+            <img src="/static/samples/maggi_fda.jpg" alt="" />
+            <div>
+              <strong>Maggi Noodles</strong>
+              <span>FDA · Food</span>
+            </div>
+          </button>
+          <button class="sample-card" type="button" data-sample="/static/samples/fanta_beverage.jpg" data-std="fssai" data-cat="beverage">
+            <img src="/static/samples/fanta_beverage.jpg" alt="" />
+            <div>
+              <strong>Fanta 330ml</strong>
+              <span>FSSAI · Beverage</span>
+            </div>
+          </button>
+          <button class="sample-card" type="button" data-sample="/static/samples/doritos_snack.jpg" data-std="fssai" data-cat="food">
+            <img src="/static/samples/doritos_snack.jpg" alt="" />
+            <div>
+              <strong>Doritos 335g</strong>
+              <span>FSSAI · Food</span>
+            </div>
+          </button>
+        </div>
+
+        <label class="btn-primary upload-btn">
+          Upload Label
+          <input id="fileInput" type="file" accept="image/jpeg,image/png,image/webp" hidden />
+        </label>
+      </div>
+
+      <div id="dropzone" class="canvas-stage">
+        <div id="emptyState" class="empty-state">
+          <svg class="empty-icon" width="32" height="32" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+            <rect x="3" y="3" width="18" height="18" rx="3" />
+            <circle cx="8.5" cy="8.5" r="1.5" />
+            <path d="M21 15l-5-5L5 21" />
+          </svg>
+          <h2>Drop a packaging label</h2>
+          <p>Select a test label above or upload a photo to inspect compliance.</p>
+        </div>
+
+        <div id="imageWrapper" class="image-wrapper hidden">
+          <img id="previewImg" alt="Uploaded packaging label" />
+          <svg id="overlaySvg" class="overlay-svg" viewBox="0 0 1000 1000" preserveAspectRatio="none"></svg>
+          <div id="hoverTooltip" class="hover-tooltip hidden"></div>
+        </div>
+      </div>
+    </section>
+
+    <section class="pane pane-inspector">
+      <div id="statusBanner" class="status-banner hidden"></div>
+
+      <div id="resultsEmpty" class="results-empty">
+        <h3>Compliance Report</h3>
+        <p>Detected elements, missing requirements, and pipeline telemetry appear here. Hover any box on the label to inspect it.</p>
+      </div>
+
+      <div id="resultsPanel" class="results-panel hidden">
+        <div class="score-card">
+          <div class="score-header">
+            <div>
+              <span id="scoreMeta" class="score-meta"></span>
+              <h2 id="scoreTitle">Compliance Score</h2>
+            </div>
+            <div id="scoreBadge" class="score-badge">0%</div>
+          </div>
+          <div class="progress-track">
+            <div id="scoreBar" class="progress-fill"></div>
+          </div>
+          <p id="summaryText" class="summary-text"></p>
+        </div>
+
+        <div class="segmented" role="tablist" aria-label="Report sections">
+          <button class="seg-btn active" type="button" data-tab="missing" role="tab">
+            Missing <span id="missingCount" class="seg-count">0</span>
+          </button>
+          <button class="seg-btn" type="button" data-tab="detected" role="tab">
+            Detected <span id="detectedCount" class="seg-count">0</span>
+          </button>
+          <button class="seg-btn" type="button" data-tab="pipeline" role="tab">
+            Pipeline
+          </button>
+        </div>
+
+        <div id="tab-missing" class="tab-panel">
+          <div id="missingList" class="card-list"></div>
+        </div>
+
+        <div id="tab-detected" class="tab-panel hidden">
+          <div id="detectedList" class="card-list"></div>
+        </div>
+
+        <div id="tab-pipeline" class="tab-panel hidden">
+          <div id="telemetryGrid" class="telemetry-grid"></div>
+        </div>
+      </div>
+    </section>
+  </main>
+
+  <div id="byokModal" class="modal hidden" role="dialog" aria-modal="true">
+    <div class="modal-card">
+      <h3>Gemini API Key</h3>
+      <p id="modalReason" class="muted">
+        Each visitor gets 3 free inspections. Enter your own Gemini API key to continue without limits. Stored only in this tab's sessionStorage.
+      </p>
+      <input id="apiKeyInput" type="password" placeholder="AIza..." autocomplete="off" />
+      <div class="modal-actions">
+        <button id="clearKeyBtn" class="btn-secondary" type="button">Clear</button>
+        <div class="spacer"></div>
+        <button id="closeModalBtn" class="btn-secondary" type="button">Cancel</button>
+        <button id="saveKeyBtn" class="btn-primary" type="button">Save Key</button>
+      </div>
+    </div>
+  </div>
+
+  <script src="/static/app.js"></script>
+</body>
+</html>

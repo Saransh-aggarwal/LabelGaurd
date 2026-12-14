@@ -1,0 +1,99 @@
+{
+  "id": "beverage_fssai",
+  "schema_version": "v2",
+  "last_checked": "2026-12-12",
+  "last_document_id": "",
+  "standard": "FSSAI (India)",
+  "standard_code": "fssai",
+  "category": "Beverages",
+  "category_code": "beverage",
+  "essentials": [
+    {
+      "key": "product_name",
+      "label": "Product Name",
+      "reason": "Mandatory identity of the beverage under FSSAI Packaging Regulations.",
+      "fix_guidance": "Display clear beverage name on the principal display panel."
+    },
+    {
+      "key": "brand_name",
+      "label": "Brand Name",
+      "reason": "Identifies the brand or trademark owner.",
+      "fix_guidance": "Add brand logo or name prominently on the front panel."
+    },
+    {
+      "key": "veg_nonveg_mark",
+      "label": "Veg / Non-Veg Symbol",
+      "reason": "Mandatory green dot (veg) symbol for non-alcoholic beverages in India.",
+      "fix_guidance": "Print the standard FSSAI green dot-in-square symbol."
+    },
+    {
+      "key": "ingredients",
+      "label": "Ingredients List",
+      "reason": "Must list water, sweeteners, flavors, preservatives, and INS codes in descending order.",
+      "fix_guidance": "Add 'Ingredients:' listing all components and permitted additives."
+    },
+    {
+      "key": "nutrition_facts",
+      "label": "Nutritional Information (incl. Sugar & Serving)",
+      "reason": "Mandatory energy, carbs, total sugars, added sugars, and serving size per 100ml/pack.",
+      "fix_guidance": "Include Nutritional Information per 100ml and per serving."
+    },
+    {
+      "key": "net_quantity",
+      "label": "Net Volume",
+      "reason": "Mandatory net volume declaration in ml or L.",
+      "fix_guidance": "Print 'Net Vol.' in ml or L on the front panel."
+    },
+    {
+      "key": "mrp",
+      "label": "MRP (Incl. of all taxes)",
+      "reason": "Mandatory Maximum Retail Price for packaged beverages in India.",
+      "fix_guidance": "Add 'MRP Rs. XX (Incl. of all taxes)'."
+    },
+    {
+      "key": "mfg_expiry_date",
+      "label": "Mfg & Best Before Date",
+      "reason": "Mandatory date marking for beverage shelf life.",
+      "fix_guidance": "Print Mfg Date and Best Before date clearly."
+    },
+    {
+      "key": "fssai_license",
+      "label": "FSSAI License Number",
+      "reason": "14-digit FSSAI license number is mandatory.",
+      "fix_guidance": "Include FSSAI logo and 14-digit Lic. No."
+    },
+    {
+      "key": "manufacturer_address",
+      "label": "Manufacturer / Bottler Address",
+      "reason": "Complete name and address of bottler/marketer is mandatory.",
+      "fix_guidance": "Add 'Manufactured & Marketed by:' with full address."
+    }
+  ],
+  "recommended": [
+    {
+      "key": "caffeine_warning",
+      "label": "Caffeine / Sweetener Advisory",
+      "reason": "Mandatory if caffeinated (>145mg/L) or containing artificial sweeteners.",
+      "fix_guidance": "Add 'Contains Caffeine' or sweetener advisory if applicable."
+    },
+    {
+      "key": "barcode",
+      "label": "Barcode / QR Code",
+      "reason": "Standard retail POS scanning identifier.",
+      "fix_guidance": "Print EAN-13 barcode."
+    },
+    {
+      "key": "storage_instructions",
+      "label": "Storage & Serve Chilled Note",
+      "reason": "Guides consumer on refrigeration after opening.",
+      "fix_guidance": "Add 'Refrigerate after opening and consume within X days'."
+    },
+    {
+      "key": "batch_number",
+      "label": "Batch / Lot Number",
+      "reason": "Traceability for recalls and quality checks.",
+      "fix_guidance": "Print 'Batch No.' near the date stamp."
+    }
+  ],
+  "upcoming": []
+}

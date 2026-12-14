@@ -1,0 +1,81 @@
+{
+  "id": "cosmetics_fssai",
+  "schema_version": "v2",
+  "last_checked": "2026-12-12",
+  "last_document_id": "",
+  "standard": "FSSAI (India)",
+  "standard_code": "fssai",
+  "category": "Cosmetics (BIS / CDSCO)",
+  "category_code": "cosmetics",
+  "essentials": [
+    {
+      "key": "product_name",
+      "label": "Product Name",
+      "reason": "Mandatory cosmetic product identity under Cosmetics Rules, 2020.",
+      "fix_guidance": "Display clear product name on the front panel."
+    },
+    {
+      "key": "brand_name",
+      "label": "Brand Name",
+      "reason": "Identifies the cosmetic brand owner.",
+      "fix_guidance": "Include brand name/logo prominently."
+    },
+    {
+      "key": "inci_ingredients",
+      "label": "INCI Ingredients List",
+      "reason": "Ingredients >1% must be listed in descending order using INCI nomenclature.",
+      "fix_guidance": "Add 'Ingredients:' using standard INCI names."
+    },
+    {
+      "key": "net_volume",
+      "label": "Net Weight / Volume",
+      "reason": "Mandatory net content declaration under Legal Metrology.",
+      "fix_guidance": "Print net volume in ml/g on the principal display panel."
+    },
+    {
+      "key": "mrp",
+      "label": "MRP (Incl. of all taxes)",
+      "reason": "Mandatory retail price declaration in India.",
+      "fix_guidance": "Add 'MRP Rs. XX (Incl. of all taxes)'."
+    },
+    {
+      "key": "mfg_expiry_date",
+      "label": "Mfg & Use Before / Expiry Date",
+      "reason": "Mandatory manufacturing and expiry/use-before dates for cosmetics.",
+      "fix_guidance": "Print Mfg Date and Use Before / Exp Date."
+    },
+    {
+      "key": "batch_number",
+      "label": "Batch / Lot Number",
+      "reason": "Mandatory batch traceability under CDSCO Cosmetics Rules.",
+      "fix_guidance": "Print 'B.No.' or 'Batch No.' on the pack."
+    },
+    {
+      "key": "manufacturer_address",
+      "label": "Manufacturer / Importer Address & Lic No.",
+      "reason": "Name, address, and Mfg License No. are mandatory on cosmetic labels.",
+      "fix_guidance": "Add 'Mfg. Lic. No.' and full manufacturer/importer address."
+    },
+    {
+      "key": "caution_warnings",
+      "label": "Directions & Caution Warnings",
+      "reason": "Safe usage instructions and external-use/patch-test warnings are required.",
+      "fix_guidance": "Add 'For external use only' and usage directions."
+    }
+  ],
+  "recommended": [
+    {
+      "key": "barcode",
+      "label": "Barcode / QR Code",
+      "reason": "Retail scanning and authenticity verification.",
+      "fix_guidance": "Include EAN-13 barcode."
+    },
+    {
+      "key": "storage_instructions",
+      "label": "Storage Instructions",
+      "reason": "Prevents degradation of active cosmetic ingredients.",
+      "fix_guidance": "Add 'Store in a cool, dry place away from direct sunlight'."
+    }
+  ],
+  "upcoming": []
+}

@@ -1,0 +1,11 @@
+__pycache__/
+*.py[cod]
+.env
+.venv/
+venv/
+*.sqlite
+*.sqlite3
+.pytest_cache/
+.vercel/
+.codegraph/
+.projectmem/

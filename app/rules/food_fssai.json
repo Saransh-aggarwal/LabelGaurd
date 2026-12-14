@@ -1,0 +1,109 @@
+{
+  "id": "food_fssai",
+  "schema_version": "v2",
+  "last_checked": "2026-12-12",
+  "last_document_id": "",
+  "standard": "FSSAI (India)",
+  "standard_code": "fssai",
+  "category": "Packaged Food",
+  "category_code": "food",
+  "essentials": [
+    {
+      "key": "product_name",
+      "label": "Product Name",
+      "reason": "Mandatory identity of the food product under FSSAI Packaging Regulations.",
+      "fix_guidance": "Display clear product name on the principal display panel."
+    },
+    {
+      "key": "brand_name",
+      "label": "Brand Name",
+      "reason": "Identifies the brand or trademark owner responsible for the product.",
+      "fix_guidance": "Add brand logo or name prominently on the front panel."
+    },
+    {
+      "key": "veg_nonveg_mark",
+      "label": "Veg / Non-Veg Symbol",
+      "reason": "Mandatory green dot (veg) or brown triangle-in-square (non-veg) in India.",
+      "fix_guidance": "Print the standard FSSAI green or brown symbol on the front panel."
+    },
+    {
+      "key": "ingredients",
+      "label": "Ingredients List",
+      "reason": "Must list all ingredients in descending order of weight/volume.",
+      "fix_guidance": "Add an 'Ingredients:' section listing components in descending order."
+    },
+    {
+      "key": "nutrition_facts",
+      "label": "Nutritional Information",
+      "reason": "Mandatory energy, protein, carbohydrate, total sugars, added sugars, and fat per 100g/serving.",
+      "fix_guidance": "Include a Nutritional Information table per 100g or per serving."
+    },
+    {
+      "key": "net_quantity",
+      "label": "Net Quantity / Weight",
+      "reason": "Required under Legal Metrology & FSSAI rules for consumer transparency.",
+      "fix_guidance": "Print 'Net Wt.' or 'Net Qty.' in standard metric units (g, kg, ml, L)."
+    },
+    {
+      "key": "mrp",
+      "label": "MRP (Incl. of all taxes)",
+      "reason": "Mandatory Maximum Retail Price declaration for packaged retail goods in India.",
+      "fix_guidance": "Add 'MRP Rs. XX (Incl. of all taxes)' clearly on the pack."
+    },
+    {
+      "key": "mfg_expiry_date",
+      "label": "Mfg & Expiry / Best Before Date",
+      "reason": "Mandatory date marking for food safety and shelf-life compliance.",
+      "fix_guidance": "Print Mfg Date / Best Before / Use By date in DD/MM/YYYY or MM/YYYY format."
+    },
+    {
+      "key": "fssai_license",
+      "label": "FSSAI License Number",
+      "reason": "14-digit FSSAI license number + logo is mandatory for all licensed food businesses.",
+      "fix_guidance": "Include the FSSAI logo and 14-digit Lic. No. on the back/side panel."
+    },
+    {
+      "key": "manufacturer_address",
+      "label": "Manufacturer / Packer Address",
+      "reason": "Complete name and address of manufacturer/marketer/importer is mandatory.",
+      "fix_guidance": "Add 'Manufactured & Marketed by:' with full street address and PIN code."
+    }
+  ],
+  "recommended": [
+    {
+      "key": "allergens",
+      "label": "Allergen Declaration",
+      "reason": "Required when product contains common allergens (milk, nuts, soy, wheat, etc.).",
+      "fix_guidance": "Add 'Allergen Advice: Contains ...' below the ingredients list."
+    },
+    {
+      "key": "barcode",
+      "label": "Barcode / QR Code",
+      "reason": "Standard retail POS scanning and traceability identifier.",
+      "fix_guidance": "Print EAN-13 barcode with clear quiet zones."
+    },
+    {
+      "key": "storage_instructions",
+      "label": "Storage Instructions",
+      "reason": "Helps preserve product quality and safety after purchase.",
+      "fix_guidance": "Add 'Store in a cool, dry place' or refrigeration guidance."
+    },
+    {
+      "key": "batch_number",
+      "label": "Batch / Lot Number",
+      "reason": "Essential for product recalls and quality traceability.",
+      "fix_guidance": "Print 'Batch No.' or 'Lot No.' near the date marking."
+    }
+  ],
+  "upcoming": [
+    {
+      "key": "fssai_amendment_2026_rda",
+      "label": "2026 Labelling Amendment (Per-Serving RDA / Small Pack Rules)",
+      "reason": "FSSAI First Amendment Regulations, 2026 (notified 2026-03-24) mandates updated per-serving %RDA and small-pack (<=100 sq cm) declarations.",
+      "fix_guidance": "Prepare updated %RDA per-serving column or small-pack exemption layout ahead of July 1, 2027 enforcement.",
+      "announced_date": "2026-03-24",
+      "effective_date": "2027-07-01",
+      "source_url": "https://fssai.gov.in"
+    }
+  ]
+}
