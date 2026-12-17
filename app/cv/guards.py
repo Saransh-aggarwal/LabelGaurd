@@ -1,11 +1,16 @@
+import io
 import cv2
 import numpy as np
+from PIL import Image, UnidentifiedImageError
 
 from app.config import (
     BLUR_HARD_REJECT_THRESHOLD,
     BLUR_LAPLACIAN_THRESHOLD,
     MAX_IMAGE_BYTES,
 )
+
+MAX_IMAGE_PIXELS: int = 25_000_000
+MAX_IMAGE_EDGE: int = 10_000
 
 
 class ImageValidationError(ValueError):
@@ -36,7 +41,7 @@ def compute_blur_score(bgr_img: np.ndarray) -> float:
 
 
 def validate_and_decode_image(data: bytes) -> tuple[np.ndarray, str, float, bool]:
-    """Run size, magic-byte, decode, dimension, and blur guards."""
+    """Run size, magic-byte, header bomb, decode, dimension, and blur guards."""
     if not data:
         raise ImageValidationError("Empty file uploaded.")
     if len(data) > MAX_IMAGE_BYTES:
@@ -46,6 +51,25 @@ def validate_and_decode_image(data: bytes) -> tuple[np.ndarray, str, float, bool
         )
 
     mime_type = check_magic_bytes(data)
+
+    try:
+        with Image.open(io.BytesIO(data)) as pil_img:
+            pil_w, pil_h = pil_img.size
+            pil_fmt = (pil_img.format or "").upper()
+    except (UnidentifiedImageError, Image.DecompressionBombError, OSError, ValueError) as exc:
+        raise ImageValidationError("Corrupt or unreadable image data.") from exc
+
+    if pil_fmt not in {"JPEG", "PNG", "WEBP"}:
+        raise ImageValidationError("Unsupported image format. Upload JPEG, PNG, or WEBP.")
+    if pil_w < 120 or pil_h < 120:
+        raise ImageValidationError(
+            f"Image resolution ({pil_w}x{pil_h}) is too small. Minimum 120x120 required."
+        )
+    if pil_w > MAX_IMAGE_EDGE or pil_h > MAX_IMAGE_EDGE or (pil_w * pil_h) > MAX_IMAGE_PIXELS:
+        raise ImageValidationError(
+            f"Image dimensions ({pil_w}x{pil_h}) exceed maximum supported size."
+        )
+
     arr = np.frombuffer(data, dtype=np.uint8)
     img = cv2.imdecode(arr, cv2.IMREAD_COLOR)
     if img is None:

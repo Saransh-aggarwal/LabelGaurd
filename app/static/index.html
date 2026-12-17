@@ -2,7 +2,9 @@
 <html lang="en">
 <head>
   <meta charset="UTF-8" />
-  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover" />
+  <meta name="description" content="LabelGuard AI — Packaging label compliance inspector for FSSAI and FDA standards." />
+  <meta name="theme-color" content="#ffffff" />
   <title>LabelGuard — Packaging Compliance Inspector</title>
   <link rel="stylesheet" href="/static/styles.css" />
 </head>
@@ -31,12 +33,13 @@
         <span>Model</span>
         <select id="modelSelect"></select>
       </label>
-      <button id="quotaPill" class="pill-status" type="button" title="Manage Gemini API Key">
-        <span id="quotaCount">3 / 3 free</span>
-        <span class="pill-sep">·</span>
-        <span id="byokStatus">API Key</span>
-      </button>
     </div>
+
+    <button id="quotaPill" class="pill-status" type="button" title="Manage Gemini API Key">
+      <span id="quotaCount">3 / 3 free</span>
+      <span class="pill-sep">·</span>
+      <span id="byokStatus">API Key</span>
+    </button>
   </header>
 
   <nav class="workflow-bar" aria-label="Inspection workflow">
@@ -62,21 +65,21 @@
     <section class="pane pane-canvas">
       <div class="toolbar">
         <div class="samples">
-          <button class="sample-card" type="button" data-sample="/static/samples/maggi_fda.jpg" data-std="fda" data-cat="food">
+          <button class="sample-card" type="button" data-sample="/static/samples/maggi_fda.jpg" data-sample-id="maggi_fda" data-std="fda" data-cat="food">
             <img src="/static/samples/maggi_fda.jpg" alt="" />
             <div>
               <strong>Maggi Noodles</strong>
               <span>FDA · Food</span>
             </div>
           </button>
-          <button class="sample-card" type="button" data-sample="/static/samples/fanta_beverage.jpg" data-std="fssai" data-cat="beverage">
+          <button class="sample-card" type="button" data-sample="/static/samples/fanta_beverage.jpg" data-sample-id="fanta_beverage" data-std="fssai" data-cat="beverage">
             <img src="/static/samples/fanta_beverage.jpg" alt="" />
             <div>
               <strong>Fanta 330ml</strong>
               <span>FSSAI · Beverage</span>
             </div>
           </button>
-          <button class="sample-card" type="button" data-sample="/static/samples/doritos_snack.jpg" data-std="fssai" data-cat="food">
+          <button class="sample-card" type="button" data-sample="/static/samples/doritos_snack.jpg" data-sample-id="doritos_snack" data-std="fssai" data-cat="food">
             <img src="/static/samples/doritos_snack.jpg" alt="" />
             <div>
               <strong>Doritos 335g</strong>
@@ -101,8 +104,8 @@
             <circle cx="8.5" cy="8.5" r="1.5" />
             <path d="M21 15l-5-5L5 21" />
           </svg>
-          <h2>Drop a packaging label</h2>
-          <p>Select a test label above or upload a photo to inspect compliance.</p>
+          <h2>Tap or drop a packaging label</h2>
+          <p>Select a test label above, take a photo, or upload an image.</p>
         </div>
 
         <div id="imageWrapper" class="image-wrapper hidden">
@@ -114,11 +117,11 @@
     </section>
 
     <section class="pane pane-inspector">
-      <div id="statusBanner" class="status-banner hidden"></div>
+      <div id="statusBanner" class="status-banner hidden" aria-live="polite"></div>
 
       <div id="resultsEmpty" class="results-empty">
         <h3>Compliance Report</h3>
-        <p>Detected elements, missing requirements, and pipeline telemetry appear here. Hover any box on the label to inspect it.</p>
+        <p>Detected elements, missing requirements, and pipeline telemetry appear here. Hover or tap any box on the label to inspect it.</p>
       </div>
 
       <div id="resultsPanel" class="results-panel hidden">
@@ -137,13 +140,13 @@
         </div>
 
         <div class="segmented" role="tablist" aria-label="Report sections">
-          <button class="seg-btn active" type="button" data-tab="missing" role="tab">
+          <button class="seg-btn active" type="button" data-tab="missing" role="tab" aria-selected="true">
             Missing <span id="missingCount" class="seg-count">0</span>
           </button>
-          <button class="seg-btn" type="button" data-tab="detected" role="tab">
+          <button class="seg-btn" type="button" data-tab="detected" role="tab" aria-selected="false">
             Detected <span id="detectedCount" class="seg-count">0</span>
           </button>
-          <button class="seg-btn" type="button" data-tab="pipeline" role="tab">
+          <button class="seg-btn" type="button" data-tab="pipeline" role="tab" aria-selected="false">
             Pipeline
           </button>
         </div>
@@ -163,9 +166,9 @@
     </section>
   </main>
 
-  <div id="byokModal" class="modal hidden" role="dialog" aria-modal="true">
+  <div id="byokModal" class="modal hidden" role="dialog" aria-modal="true" aria-labelledby="byokModalTitle">
     <div class="modal-card">
-      <h3>Gemini API Key</h3>
+      <h3 id="byokModalTitle">Gemini API Key</h3>
       <p id="modalReason" class="muted">
         Each visitor gets 3 free inspections. Enter your own Gemini API key to continue without limits. Stored only in this tab's sessionStorage.
       </p>

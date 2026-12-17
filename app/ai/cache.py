@@ -1,6 +1,7 @@
 import copy
 import hashlib
 import json
+import os
 import sqlite3
 import time
 
@@ -11,6 +12,7 @@ logger = get_logger("ai.cache")
 
 _MEM_CACHE: dict[str, tuple[float, dict]] = {}
 _MEM_CACHE_MAX = 32
+_SQLITE_MAX_ROWS = 100
 
 
 def make_cache_key(
@@ -28,6 +30,10 @@ def make_cache_key(
 
 def _connect() -> sqlite3.Connection:
     conn = sqlite3.connect(CACHE_DB_PATH, timeout=2.0)
+    try:
+        os.chmod(CACHE_DB_PATH, 0o600)
+    except OSError:
+        pass
     conn.execute(
         """
         CREATE TABLE IF NOT EXISTS inspection_cache (
@@ -87,6 +93,21 @@ def set_cached_result(cache_key: str, payload: dict) -> None:
                 VALUES (?, ?, ?)
                 """,
                 (cache_key, json.dumps(payload), now),
+            )
+            conn.execute(
+                "DELETE FROM inspection_cache WHERE created_at < ?",
+                (now - CACHE_TTL_SECONDS,),
+            )
+            conn.execute(
+                """
+                DELETE FROM inspection_cache
+                WHERE cache_key NOT IN (
+                    SELECT cache_key FROM inspection_cache
+                    ORDER BY created_at DESC
+                    LIMIT ?
+                )
+                """,
+                (_SQLITE_MAX_ROWS,),
             )
     except Exception as exc:
         logger.warning(

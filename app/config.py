@@ -1,5 +1,7 @@
 import hashlib
+import hmac
 import os
+import secrets
 import tempfile
 from pathlib import Path
 
@@ -16,20 +18,29 @@ if _ENV_FILE.is_file():
         _k, _v = _stripped.split("=", 1)
         os.environ.setdefault(_k.strip(), _v.strip().strip('"').strip("'"))
 
+IS_VERCEL: bool = os.getenv("VERCEL", "").strip() == "1"
+ENABLE_API_DOCS: bool = os.getenv("ENABLE_API_DOCS", "").strip().lower() in ("1", "true", "yes")
+RULES_REFRESH_TOKEN: str = os.getenv("RULES_REFRESH_TOKEN", "").strip()
+
 GEMINI_API_KEY: str = os.getenv("GEMINI_API_KEY", "").strip()
 _raw_secret = os.getenv("QUOTA_SECRET", "").strip()
 if _raw_secret:
     QUOTA_SECRET: str = _raw_secret
 elif GEMINI_API_KEY:
-    QUOTA_SECRET = hashlib.sha256(f"label-quota:{GEMINI_API_KEY}".encode()).hexdigest()
+    QUOTA_SECRET = hmac.new(
+        GEMINI_API_KEY.encode("utf-8"),
+        b"labelguard-quota-v1",
+        hashlib.sha256,
+    ).hexdigest()
 else:
-    QUOTA_SECRET = "dev-local-quota-secret-change-in-prod"
+    QUOTA_SECRET = secrets.token_hex(32)
 
 FREE_TRIES_LIMIT: int = int(os.getenv("FREE_TRIES_LIMIT", "3"))
 
 PRIMARY_MODEL: str = os.getenv("PRIMARY_MODEL", "gemma-4-26b-a4b-it")
 ESCALATION_MODEL: str = os.getenv("ESCALATION_MODEL", "gemma-4-26b-a4b-it")
-LLM_TIMEOUT_MS: int = int(os.getenv("LLM_TIMEOUT_MS", "24000"))
+LLM_TIMEOUT_MS: int = int(os.getenv("LLM_TIMEOUT_MS", "28000"))
+LLM_TOTAL_BUDGET_SEC: float = float(os.getenv("LLM_TOTAL_BUDGET_SEC", "52.0"))
 
 AVAILABLE_MODELS: list[dict[str, str]] = [
     {"id": "gemma-4-26b-a4b-it", "label": "Gemma 4 26B"},

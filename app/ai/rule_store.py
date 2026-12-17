@@ -1,5 +1,6 @@
 import hashlib
 import json
+import re
 import sqlite3
 import time
 import urllib.parse
@@ -24,6 +25,8 @@ from app.logging_utils import get_logger
 
 logger = get_logger("ai.rule_store")
 
+_SLUG_RE = re.compile(r"^[a-z0-9_-]{1,32}$")
+
 AUTHORITATIVE_DOMAINS = (
     "fssai.gov.in",
     "fda.gov",
@@ -32,6 +35,15 @@ AUTHORITATIVE_DOMAINS = (
     ".gov",
     ".europa.eu",
 )
+_AUTHORITATIVE_HOSTS = ("fssai.gov.in", "fda.gov", "ecfr.gov", "federalregister.gov")
+_AUTHORITATIVE_SUFFIXES = (".gov", ".europa.eu")
+
+
+def validate_rulebook_code(code: str, field: str) -> str:
+    cleaned = (code or "").strip().lower()
+    if not _SLUG_RE.fullmatch(cleaned):
+        raise ValueError(f"Invalid {field}.")
+    return cleaned
 
 
 class RuleItem(BaseModel):
@@ -125,6 +137,10 @@ def _sqlite_connect() -> sqlite3.Connection:
 def _upstash_request(path: str, body: bytes | None = None) -> dict | None:
     if not (UPSTASH_REDIS_REST_URL and UPSTASH_REDIS_REST_TOKEN):
         return None
+    parsed_base = urllib.parse.urlparse(UPSTASH_REDIS_REST_URL)
+    if parsed_base.scheme != "https" or not parsed_base.hostname:
+        logger.warning("rulebook_upstash_invalid_url", extra={"stage": "rule_store"})
+        return None
     url = f"{UPSTASH_REDIS_REST_URL.rstrip('/')}/{path.lstrip('/')}"
     req = urllib.request.Request(
         url,
@@ -132,7 +148,7 @@ def _upstash_request(path: str, body: bytes | None = None) -> dict | None:
         method="POST" if body is not None else "GET",
         headers={"Authorization": f"Bearer {UPSTASH_REDIS_REST_TOKEN}"},
     )
-    with urllib.request.urlopen(req, timeout=3.0) as resp:
+    with urllib.request.urlopen(req, timeout=2.0) as resp:
         return json.loads(resp.read().decode("utf-8"))
 
 
@@ -213,7 +229,7 @@ def check_fda_federal_register(since_date: str, last_document_id: str) -> dict |
     url = f"https://www.federalregister.gov/api/v1/documents.json?{params}"
     try:
         req = urllib.request.Request(url, headers={"User-Agent": "LabelGuardAI/1.0"})
-        with urllib.request.urlopen(req, timeout=5.0) as resp:
+        with urllib.request.urlopen(req, timeout=4.0) as resp:
             data = json.loads(resp.read().decode("utf-8"))
         results = data.get("results") or []
         if not results:
@@ -236,12 +252,34 @@ def check_fda_federal_register(since_date: str, last_document_id: str) -> dict |
         return None
 
 
+def _is_authoritative_url(url: str) -> bool:
+    raw = (url or "").strip()
+    if not raw:
+        return False
+    try:
+        parsed = urllib.parse.urlparse(raw)
+    except ValueError:
+        return False
+    if parsed.scheme != "https" or not parsed.hostname:
+        return False
+    if parsed.username is not None or parsed.password is not None:
+        return False
+    host = parsed.hostname.lower().rstrip(".")
+    if any(host == dom or host.endswith("." + dom) for dom in _AUTHORITATIVE_HOSTS):
+        return True
+    return any(host.endswith(suffix) and len(host) > len(suffix) for suffix in _AUTHORITATIVE_SUFFIXES)
+
+
 def _has_authoritative_source(upcoming: list[dict]) -> bool:
+    has_valid = False
     for item in upcoming:
-        url = (item.get("source_url") or "").lower()
-        if any(dom in url for dom in AUTHORITATIVE_DOMAINS):
-            return True
-    return False
+        url = (item.get("source_url") or "").strip()
+        if not url:
+            continue
+        if not _is_authoritative_url(url):
+            return False
+        has_valid = True
+    return has_valid
 
 
 def validate_and_merge_rulebook(
@@ -302,7 +340,10 @@ def fetch_grounded_rulebook_update(
         )
         return None
 
-    client = genai.Client(api_key=api_key, http_options={"timeout": 10000})
+    client = genai.Client(
+        api_key=api_key,
+        http_options={"timeout": 10000, "retry_options": {"attempts": 1}},
+    )
     prompt = (
         f"Search official government sources ({standard_code.upper()} for {category_code} packaging labels) "
         f"for any new or upcoming mandatory labeling amendments. Context: {trigger_note}. "
@@ -343,8 +384,13 @@ def _is_ttl_expired(last_checked: str) -> bool:
 
 
 def _load_bundled_rulebook(standard_code: str, category_code: str) -> dict | None:
-    path = RULES_DIR / f"{category_code}_{standard_code}.json"
-    if not path.exists():
+    std = (standard_code or "").strip().lower()
+    cat = (category_code or "").strip().lower()
+    if not (_SLUG_RE.fullmatch(std) and _SLUG_RE.fullmatch(cat)):
+        return None
+    base = RULES_DIR.resolve()
+    path = (base / f"{cat}_{std}.json").resolve()
+    if not path.is_relative_to(base) or not path.is_file():
         return None
     return json.loads(path.read_text(encoding="utf-8"))
 
@@ -355,6 +401,7 @@ def get_active_rulebook(
     *,
     api_key: str | None = None,
     force_refresh: bool = False,
+    allow_network_refresh: bool = True,
 ) -> tuple[dict, Literal["bundled", "cached", "web_refreshed", "stale_fallback"]]:
     """
     3-tier deterministic rulebook loader:
@@ -362,6 +409,8 @@ def get_active_rulebook(
       2) Tier 2 shared cache (Upstash Redis or /tmp SQLite)
       3) Deterministic web check (Federal Register API for FDA; grounded search on miss/TTL/force)
     """
+    standard_code = validate_rulebook_code(standard_code, "standard")
+    category_code = validate_rulebook_code(category_code, "category")
     cache_key = f"rulebook:{RULEBOOK_SCHEMA_VERSION}:{standard_code}:{category_code}"
     bundled = _load_bundled_rulebook(standard_code, category_code)
     cached = _cache_get(cache_key)
@@ -373,9 +422,8 @@ def get_active_rulebook(
 
     # Trigger 1: Unknown standard/category cache miss -> grounded search if api_key available
     if active is None:
-        if not api_key:
-            available = [p.stem for p in RULES_DIR.glob("*.json")]
-            raise ValueError(f"Unsupported rulebook '{category_code}_{standard_code}.json'. Available: {available}")
+        if not api_key or (not force_refresh and not allow_network_refresh):
+            raise ValueError("Unsupported standard or category.")
         fetched = fetch_grounded_rulebook_update(
             standard_code=standard_code,
             category_code=category_code,
@@ -384,7 +432,7 @@ def get_active_rulebook(
             trigger_note="New custom standard/category requested",
         )
         if fetched is None:
-            raise ValueError(f"Could not synthesize verified rulebook for {standard_code}/{category_code}.")
+            raise ValueError("Unsupported standard or category.")
         _cache_set(cache_key, fetched)
         return promote_effective_upcoming_rules(fetched), "web_refreshed"
 
@@ -395,7 +443,7 @@ def get_active_rulebook(
         or _is_ttl_expired(active.get("last_checked", ""))
     )
 
-    if needs_check:
+    if needs_check and (force_refresh or allow_network_refresh):
         if standard_code == "fda":
             new_doc = check_fda_federal_register(
                 active.get("last_checked", "2026-01-01"),
@@ -453,3 +501,10 @@ def list_bundled_rulebooks() -> list[dict]:
             }
         )
     return items
+
+
+def get_allowed_rulebook_pairs() -> set[tuple[str, str]]:
+    return {
+        (item["standard_code"], item["category_code"])
+        for item in list_bundled_rulebooks()
+    }

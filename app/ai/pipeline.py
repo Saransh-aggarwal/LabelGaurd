@@ -204,7 +204,10 @@ def inspect_label(
     t_total = time.perf_counter()
     selected_model = (model or PRIMARY_MODEL).strip()
     rulebook, rulebook_source = get_active_rulebook(
-        standard_code, category_code, api_key=api_key
+        standard_code,
+        category_code,
+        api_key=api_key,
+        allow_network_refresh=False,
     )
     rulebook_sha = compute_rulebook_sha256(rulebook)
     cv = run_cv_pipeline(image_bytes)
@@ -240,7 +243,7 @@ def inspect_label(
     total_in = primary.input_tokens
     total_cached = primary.cached_tokens
     total_out = primary.output_tokens
-    model_used = selected_model
+    model_used = primary.model_used or selected_model
     model_source = "gemini_lite"
     escalated = False
     final_parsed = primary.parsed
@@ -260,7 +263,7 @@ def inspect_label(
         total_in += esc_res.input_tokens
         total_cached += esc_res.cached_tokens
         total_out += esc_res.output_tokens
-        model_used = ESCALATION_MODEL
+        model_used = esc_res.model_used or ESCALATION_MODEL
         model_source = "gemini_vision"
         final_parsed = esc_res.parsed
 
@@ -327,6 +330,14 @@ def inspect_label(
         image_width=cv.width,
         image_height=cv.height,
     )
-    set_cached_result(cache_key, report.model_dump())
+    cache_payload = report.model_dump()
+    cache_payload["quota"] = QuotaInfo(
+        limit=0,
+        used=0,
+        remaining=0,
+        requires_byok=False,
+        server_key_configured=False,
+    ).model_dump()
+    set_cached_result(cache_key, cache_payload)
     consumed = auth_mode == "free_tier"
     return report, consumed

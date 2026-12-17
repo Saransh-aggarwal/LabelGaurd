@@ -3,10 +3,10 @@
   "fluid": true,
   "functions": {
     "main.py": {
-      "maxDuration": 60
+      "maxDuration": 120
     },
     "app/main.py": {
-      "maxDuration": 60
+      "maxDuration": 120
     }
   }
 }

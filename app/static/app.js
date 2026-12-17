@@ -38,11 +38,18 @@ const els = {
 };
 
 const BYOK_STORAGE_KEY = "labelguard_gemini_api_key";
+const ALLOWED_SEVERITIES = new Set(["critical", "upcoming", "recommended"]);
+const ALLOWED_STATUSES = new Set(["present", "warning", "needs_review"]);
+const ALLOWED_UPLOAD_MIMES = new Set(["image/jpeg", "image/png", "image/webp"]);
+const MAX_CLIENT_FILE_BYTES = 20 * 1024 * 1024;
+const INSPECT_TIMEOUT_MS = 65_000;
+
 let rulebooks = [];
 let currentReport = null;
 let stagedBlob = null;
 let previewObjectUrl = null;
 let isInspecting = false;
+let pinnedDetId = null;
 
 function getByokKey() {
   return sessionStorage.getItem(BYOK_STORAGE_KEY) || "";
@@ -68,7 +75,9 @@ function setWorkflowStep(stepNum, allDone = false) {
 
 function switchTab(tabName) {
   document.querySelectorAll(".seg-btn").forEach((btn) => {
-    btn.classList.toggle("active", btn.dataset.tab === tabName);
+    const active = btn.dataset.tab === tabName;
+    btn.classList.toggle("active", active);
+    btn.setAttribute("aria-selected", active ? "true" : "false");
   });
   ["missing", "detected", "pipeline"].forEach((name) => {
     document.getElementById(`tab-${name}`).classList.toggle("hidden", name !== tabName);
@@ -148,17 +157,34 @@ async function init() {
 
     const sampleParam = new URLSearchParams(window.location.search).get("sample");
     if (sampleParam) {
-      const match = Array.from(document.querySelectorAll("[data-sample]")).find((btn) =>
-        btn.dataset.sample.includes(sampleParam)
+      const match = Array.from(document.querySelectorAll("[data-sample-id]")).find(
+        (btn) => btn.dataset.sampleId === sampleParam
       );
       if (match) {
         await loadSampleButton(match);
-        runInspection();
       }
     }
   } catch (err) {
     setBanner(`Initialization error: ${err.message}`, "error");
   }
+}
+
+function validateSelectedFile(file) {
+  if (!file) return false;
+  const mime = (file.type || "").toLowerCase();
+  if (mime && !ALLOWED_UPLOAD_MIMES.has(mime)) {
+    setBanner("Unsupported file format. Please upload a JPEG, PNG, or WEBP image.", "error");
+    return false;
+  }
+  if (!mime && !/\.(jpe?g|png|webp)$/i.test(file.name || "")) {
+    setBanner("Unsupported file format. Please upload a JPEG, PNG, or WEBP image.", "error");
+    return false;
+  }
+  if (file.size > MAX_CLIENT_FILE_BYTES) {
+    setBanner("Image file exceeds 20 MB limit. Please select a smaller photo.", "error");
+    return false;
+  }
+  return true;
 }
 
 async function compressImageForUpload(fileOrBlob) {
@@ -193,18 +219,56 @@ async function compressImageForUpload(fileOrBlob) {
   });
 }
 
+function escapeHtml(str) {
+  return String(str)
+    .replaceAll("&", "&amp;")
+    .replaceAll("<", "&lt;")
+    .replaceAll(">", "&gt;")
+    .replaceAll('"', "&quot;")
+    .replaceAll("'", "&#39;");
+}
+
+function safeHttpUrl(rawUrl) {
+  if (!rawUrl) return null;
+  try {
+    const parsed = new URL(String(rawUrl).trim());
+    if (parsed.protocol === "https:" || parsed.protocol === "http:") {
+      return parsed.href;
+    }
+  } catch {
+    return null;
+  }
+  return null;
+}
+
 function showTooltipForElement(el) {
-  const { bbox } = el;
-  const leftPct = Math.min(68, Math.max(2, (bbox.x1 / 1000) * 100));
-  const topPct = Math.min(76, Math.max(2, (bbox.y2 / 1000) * 100 + 1.5));
-  els.hoverTooltip.style.left = `${leftPct}%`;
-  els.hoverTooltip.style.top = `${topPct}%`;
+  const wrapW = els.imageWrapper.clientWidth;
+  const wrapH = els.imageWrapper.clientHeight;
+  if (!wrapW || !wrapH) return;
+
   els.hoverTooltip.innerHTML = `
     <strong>${escapeHtml(el.label)}</strong>
     <div class="tt-val">${escapeHtml(el.value)}</div>
     <div class="tt-meta">${escapeHtml(el.source)} · ${Math.round(el.confidence * 100)}% conf</div>
   `;
   els.hoverTooltip.classList.remove("hidden");
+
+  const ttW = els.hoverTooltip.offsetWidth || 200;
+  const ttH = els.hoverTooltip.offsetHeight || 64;
+  const { bbox } = el;
+  const boxLeft = (bbox.x1 / 1000) * wrapW;
+  const boxTop = (bbox.y1 / 1000) * wrapH;
+  const boxBottom = (bbox.y2 / 1000) * wrapH;
+
+  const leftPx = Math.max(8, Math.min(wrapW - ttW - 8, boxLeft));
+  let topPx = boxBottom + 6;
+  if (topPx + ttH > wrapH - 8) {
+    topPx = Math.max(8, boxTop - ttH - 6);
+  }
+  topPx = Math.max(8, Math.min(wrapH - ttH - 8, topPx));
+
+  els.hoverTooltip.style.left = `${Math.round(leftPx)}px`;
+  els.hoverTooltip.style.top = `${Math.round(topPx)}px`;
 }
 
 function setActiveElement(detId) {
@@ -222,16 +286,9 @@ function setActiveElement(detId) {
   if (el) showTooltipForElement(el);
 }
 
-function escapeHtml(str) {
-  return String(str)
-    .replaceAll("&", "&amp;")
-    .replaceAll("<", "&lt;")
-    .replaceAll(">", "&gt;")
-    .replaceAll('"', "&quot;");
-}
-
 function renderReport(report) {
   currentReport = report;
+  pinnedDetId = null;
   updateQuotaUI(report.quota);
   setWorkflowStep(3, true);
 
@@ -255,18 +312,20 @@ function renderReport(report) {
     els.missingList.innerHTML = `<div class="item-card">All essential and recommended elements found.</div>`;
   } else {
     for (const m of report.missing) {
+      const safeSeverity = ALLOWED_SEVERITIES.has(m.severity) ? m.severity : "recommended";
       const card = document.createElement("div");
-      card.className = `item-card missing-${m.severity}`;
-      const badgeText = m.severity === "upcoming" && m.effective_date
+      card.className = `item-card missing-${safeSeverity}`;
+      const badgeText = safeSeverity === "upcoming" && m.effective_date
         ? `upcoming · ${m.effective_date}`
-        : m.severity;
-      const srcLink = m.source_url
-        ? ` <a href="${escapeHtml(m.source_url)}" target="_blank" rel="noopener noreferrer" style="color:var(--blue)">Source ↗</a>`
+        : safeSeverity;
+      const safeUrl = safeHttpUrl(m.source_url);
+      const srcLink = safeUrl
+        ? ` <a href="${escapeHtml(safeUrl)}" target="_blank" rel="noopener noreferrer" class="source-link">Source ↗</a>`
         : "";
       card.innerHTML = `
         <div class="item-top">
           <strong>${escapeHtml(m.label)}</strong>
-          <span class="badge badge-${m.severity}">${escapeHtml(badgeText)}</span>
+          <span class="badge badge-${safeSeverity}">${escapeHtml(badgeText)}</span>
         </div>
         <div class="item-val">${escapeHtml(m.reason)}${srcLink}</div>
         <div class="item-sub">Fix: ${escapeHtml(m.fix_guidance)}</div>
@@ -281,6 +340,7 @@ function renderReport(report) {
   els.detectedCount.textContent = report.detected.length;
 
   for (const d of report.detected) {
+    const safeStatus = ALLOWED_STATUSES.has(d.status) ? d.status : "needs_review";
     const bw = d.bbox.x2 - d.bbox.x1;
     const bh = d.bbox.y2 - d.bbox.y1;
     if (bw >= 10 && bh >= 10) {
@@ -291,14 +351,20 @@ function renderReport(report) {
       rect.setAttribute("height", bh);
       rect.setAttribute(
         "class",
-        `bbox-rect status-${d.status} ${d.source === "opencv" ? "source-opencv" : ""}`
+        `bbox-rect status-${safeStatus} ${d.source === "opencv" ? "source-opencv" : ""}`
       );
       rect.dataset.id = d.id;
-      rect.addEventListener("mouseenter", () => setActiveElement(d.id));
-      rect.addEventListener("mouseleave", () => setActiveElement(null));
-      rect.addEventListener("click", () => {
-        switchTab("detected");
-        setActiveElement(d.id);
+      rect.addEventListener("mouseenter", () => {
+        if (!pinnedDetId) setActiveElement(d.id);
+      });
+      rect.addEventListener("mouseleave", () => {
+        if (!pinnedDetId) setActiveElement(null);
+      });
+      rect.addEventListener("click", (e) => {
+        e.stopPropagation();
+        pinnedDetId = pinnedDetId === d.id ? null : d.id;
+        if (pinnedDetId) switchTab("detected");
+        setActiveElement(pinnedDetId);
       });
       els.overlaySvg.appendChild(rect);
     }
@@ -307,7 +373,7 @@ function renderReport(report) {
     row.className = "item-card detected-row";
     row.dataset.id = d.id;
     const srcBadge =
-      d.status === "warning" || d.status === "needs_review"
+      safeStatus === "warning" || safeStatus === "needs_review"
         ? "badge-warning"
         : d.source === "opencv" || d.source === "hybrid"
           ? "badge-opencv"
@@ -320,8 +386,19 @@ function renderReport(report) {
       <div class="item-val">${escapeHtml(d.value)}</div>
       ${d.note ? `<div class="item-sub">${escapeHtml(d.note)}</div>` : ""}
     `;
-    row.addEventListener("mouseenter", () => setActiveElement(d.id));
-    row.addEventListener("mouseleave", () => setActiveElement(null));
+    row.addEventListener("mouseenter", () => {
+      if (!pinnedDetId) setActiveElement(d.id);
+    });
+    row.addEventListener("mouseleave", () => {
+      if (!pinnedDetId) setActiveElement(null);
+    });
+    row.addEventListener("click", () => {
+      pinnedDetId = pinnedDetId === d.id ? null : d.id;
+      setActiveElement(pinnedDetId);
+      if (pinnedDetId && window.innerWidth <= 980) {
+        document.querySelector(".pane-canvas")?.scrollIntoView({ behavior: "smooth", block: "nearest" });
+      }
+    });
     els.detectedList.appendChild(row);
   }
 
@@ -344,6 +421,10 @@ function renderReport(report) {
 
   const hasCriticalMissing = report.missing.some((m) => m.severity === "critical");
   switchTab(hasCriticalMissing ? "missing" : "detected");
+
+  if (window.innerWidth <= 980) {
+    els.resultsPanel.scrollIntoView({ behavior: "smooth", block: "start" });
+  }
 }
 
 function setInspecting(locked) {
@@ -366,7 +447,9 @@ function setInspecting(locked) {
 function stageBlob(blob, labelName = "Label") {
   if (isInspecting) return;
   stagedBlob = blob;
+  pinnedDetId = null;
   setWorkflowStep(1);
+  els.dropzone.classList.add("has-image");
   els.emptyState.classList.add("hidden");
   els.imageWrapper.classList.remove("hidden");
   if (previewObjectUrl) {
@@ -388,6 +471,9 @@ async function runInspection() {
   setWorkflowStep(2);
   setBanner(`Detecting regions with OpenCV and auditing with ${selectedModelLabel}...`, "loading");
 
+  const controller = new AbortController();
+  const timeoutId = setTimeout(() => controller.abort(), INSPECT_TIMEOUT_MS);
+
   try {
     const compressed = await compressImageForUpload(stagedBlob);
     setWorkflowStep(3);
@@ -401,7 +487,12 @@ async function runInspection() {
     const byok = getByokKey();
     if (byok) headers["X-Gemini-Api-Key"] = byok;
 
-    const res = await fetch("/api/inspect", { method: "POST", body: form, headers });
+    const res = await fetch("/api/inspect", {
+      method: "POST",
+      body: form,
+      headers,
+      signal: controller.signal,
+    });
     const rawText = await res.text();
     let data = null;
     try {
@@ -459,8 +550,16 @@ async function runInspection() {
     renderReport(data);
   } catch (err) {
     setWorkflowStep(1);
-    setBanner(`Error: ${err.message}`, "error");
+    if (err.name === "AbortError") {
+      setBanner(
+        "Request timed out waiting for the AI model. Click Inspect Label again or try Gemini 3.5 Flash-Lite.",
+        "error"
+      );
+    } else {
+      setBanner(`Error: ${err.message}`, "error");
+    }
   } finally {
+    clearTimeout(timeoutId);
     setInspecting(false);
   }
 }
@@ -481,12 +580,17 @@ els.fileInput.addEventListener("change", (e) => {
   if (isInspecting) return;
   document.querySelectorAll(".sample-card").forEach((b) => b.classList.remove("active"));
   const file = e.target.files?.[0];
-  if (file) {
+  if (file && validateSelectedFile(file)) {
     stageBlob(file, file.name);
-    els.fileInput.value = "";
   }
+  els.fileInput.value = "";
 });
 
+els.dropzone.addEventListener("click", () => {
+  if (!stagedBlob && !isInspecting) {
+    els.fileInput.click();
+  }
+});
 els.dropzone.addEventListener("dragover", (e) => {
   if (isInspecting) return;
   e.preventDefault();
@@ -498,7 +602,17 @@ els.dropzone.addEventListener("drop", (e) => {
   e.preventDefault();
   els.dropzone.classList.remove("dragover");
   document.querySelectorAll(".sample-card").forEach((b) => b.classList.remove("active"));
-  if (e.dataTransfer.files?.[0]) stageBlob(e.dataTransfer.files[0], e.dataTransfer.files[0].name);
+  const file = e.dataTransfer.files?.[0];
+  if (file && validateSelectedFile(file)) {
+    stageBlob(file, file.name);
+  }
+});
+
+els.imageWrapper.addEventListener("click", (e) => {
+  if (!e.target.closest(".bbox-rect") && pinnedDetId) {
+    pinnedDetId = null;
+    setActiveElement(null);
+  }
 });
 
 async function loadSampleButton(btn) {
@@ -527,6 +641,14 @@ document.querySelectorAll("[data-sample]").forEach((btn) => {
 
 els.quotaPill.addEventListener("click", () => openByokModal());
 els.closeModalBtn.addEventListener("click", () => els.byokModal.classList.add("hidden"));
+els.byokModal.addEventListener("click", (e) => {
+  if (e.target === els.byokModal) els.byokModal.classList.add("hidden");
+});
+document.addEventListener("keydown", (e) => {
+  if (e.key === "Escape" && !els.byokModal.classList.contains("hidden")) {
+    els.byokModal.classList.add("hidden");
+  }
+});
 els.saveKeyBtn.addEventListener("click", () => {
   const val = els.apiKeyInput.value.trim();
   if (val) sessionStorage.setItem(BYOK_STORAGE_KEY, val);

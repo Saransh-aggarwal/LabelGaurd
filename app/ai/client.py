@@ -7,14 +7,12 @@ from typing import Any, Literal
 from google import genai
 from pydantic import BaseModel, Field, ValidationError
 
-from app.config import LLM_TIMEOUT_MS
+from app.config import LLM_TIMEOUT_MS, LLM_TOTAL_BUDGET_SEC
 from app.logging_utils import get_logger
 
 logger = get_logger("ai.client")
 
 _CLIENT_CACHE: dict[tuple[str, int], genai.Client] = {}
-_TOTAL_LLM_BUDGET_SEC = 48.0
-_RETRY_BUDGET_CUTOFF_SEC = 28.0
 
 
 class UpstreamBusyError(RuntimeError):
@@ -93,29 +91,56 @@ class GeminiCallResult:
     input_tokens: int
     cached_tokens: int
     output_tokens: int
+    model_used: str = ""
+
+
+def _thinking_level_for_model(model: str) -> str | None:
+    if (
+        model.startswith("gemma-4-")
+        or model in ("gemini-3.5-flash-lite", "gemini-3.1-flash-lite")
+        or (model.startswith("gemini-3") and "flash" in model)
+    ):
+        return "minimal"
+    if model.startswith("gemini-4-"):
+        return "low"
+    return None
 
 
 def _get_client(api_key: str, timeout_ms: int = LLM_TIMEOUT_MS) -> genai.Client:
-    key_hash = hashlib.sha256(api_key.encode("utf-8")).hexdigest()[:16]
+    key_hash = hashlib.sha256(api_key.encode("utf-8")).hexdigest()
     cache_key = (key_hash, timeout_ms)
     client = _CLIENT_CACHE.get(cache_key)
     if client is None:
         if len(_CLIENT_CACHE) >= 16:
             _CLIENT_CACHE.clear()
-        client = genai.Client(api_key=api_key, http_options={"timeout": timeout_ms})
+        client = genai.Client(
+            api_key=api_key,
+            http_options={
+                "timeout": timeout_ms,
+                "retry_options": {"attempts": 1},
+            },
+        )
         _CLIENT_CACHE[cache_key] = client
     return client
 
 
 def _is_transient_overload(exc: Exception) -> bool:
+    if isinstance(exc, TimeoutError):
+        return True
     name = type(exc).__name__.lower()
-    if any(tok in name for tok in ("timeout", "apiconnectionerror", "internalservererror")):
+    if any(
+        tok in name
+        for tok in ("timeout", "apiconnectionerror", "internalservererror", "connecterror", "readerror")
+    ):
         return True
     status_code = getattr(exc, "status_code", None) or getattr(exc, "code", None)
     if status_code in (500, 502, 503, 504):
         return True
     msg = str(exc).lower()
-    return any(tok in msg for tok in ("503", "service unavailable", "overloaded", "timed out", "timeout"))
+    return any(
+        tok in msg
+        for tok in ("503", "504", "service unavailable", "unavailable", "overloaded", "timed out", "timeout", "deadline")
+    )
 
 
 def _classify_sdk_error(exc: Exception) -> Exception:
@@ -262,20 +287,33 @@ def call_gemini_inspector(
     if not model.startswith("gemma-"):
         image_part["resolution"] = resolution
 
-    attempts = [model]
     if model == "gemma-4-26b-a4b-it":
-        attempts.append("gemma-4-31b-it")
+        attempts = ["gemma-4-26b-a4b-it", "gemma-4-31b-it"]
+    elif model == "gemma-4-31b-it":
+        attempts = ["gemma-4-31b-it", "gemma-4-26b-a4b-it"]
     else:
-        attempts.append(model)
+        attempts = [model, model]
 
     interaction = None
     last_exc: Exception | None = None
+    used_model = model
     t_start = time.perf_counter()
 
     for idx, attempt_model in enumerate(attempts):
         elapsed = time.perf_counter() - t_start
-        if idx > 0 and elapsed >= _TOTAL_LLM_BUDGET_SEC:
+        remaining = LLM_TOTAL_BUDGET_SEC - elapsed
+        if idx > 0 and remaining < 10.0:
             break
+        per_attempt_sec = round(min(LLM_TIMEOUT_MS / 1000.0, max(5.0, remaining)), 2)
+
+        gen_config: dict[str, Any] = {
+            "max_output_tokens": 1600,
+            "temperature": 0.1,
+        }
+        thinking_level = _thinking_level_for_model(attempt_model)
+        if thinking_level is not None:
+            gen_config["thinking_level"] = thinking_level
+
         try:
             interaction = client.interactions.create(
                 model=attempt_model,
@@ -289,18 +327,17 @@ def call_gemini_inspector(
                     "mime_type": "application/json",
                     "schema": COMPLIANCE_JSON_SCHEMA,
                 },
-                generation_config={
-                    "max_output_tokens": 1800,
-                    "temperature": 0.1,
-                },
+                generation_config=gen_config,
                 store=False,
+                timeout=per_attempt_sec,
             )
+            used_model = attempt_model
             break
         except Exception as exc:
             last_exc = exc
             elapsed = time.perf_counter() - t_start
             classified = _classify_sdk_error(exc)
-            if idx == 0 and isinstance(classified, UpstreamBusyError) and elapsed < _RETRY_BUDGET_CUTOFF_SEC:
+            if idx == 0 and isinstance(classified, UpstreamBusyError) and (LLM_TOTAL_BUDGET_SEC - elapsed) >= 12.0:
                 logger.warning(
                     "llm_retry",
                     extra={
@@ -312,7 +349,7 @@ def call_gemini_inspector(
                         "exc_msg": str(exc)[:200],
                     },
                 )
-                time.sleep(1.5)
+                time.sleep(0.75)
                 continue
 
             logger.error(
@@ -340,7 +377,7 @@ def call_gemini_inspector(
         logger.error(
             "llm_schema_validation_failed",
             extra={
-                "model": model,
+                "model": used_model,
                 "stage": "model_validate",
                 "exc_type": type(exc).__name__,
                 "exc_msg": str(exc)[:250],
@@ -356,7 +393,7 @@ def call_gemini_inspector(
     logger.info(
         "llm_call_ok",
         extra={
-            "model": model,
+            "model": used_model,
             "stage": "interactions.create",
             "duration_ms": round((time.perf_counter() - t_start) * 1000.0, 2),
             "tokens_in": input_tokens,
@@ -369,4 +406,5 @@ def call_gemini_inspector(
         input_tokens=input_tokens,
         cached_tokens=cached_tokens,
         output_tokens=output_tokens,
+        model_used=used_model,
     )
